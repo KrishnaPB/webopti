@@ -8,14 +8,20 @@ Apache / Laravel / HTML / shell, plus suggested `sitemap.xml`, `robots.txt`,
 `_headers` and security configuration.
 
 > **Honesty notice (read first).** This repository was built in a sandbox with
-> **no PHP runtime and no MySQL server**, so the runnable implementation is a
-> **Node 22 edition**: the same architecture and data model, persisted on
-> **SQLite by default** (zero setup) or **MySQL 8** via `DB_CONNECTION=mysql`
-> (production path, schema provided). The build prompt targets **Laravel 13 +
-> MySQL 8** and remains the reference spec: see
-> [`docs/webopti-comprehensive-prompt.md`](docs/webopti-comprehensive-prompt.md).
-> A line-by-line Laravel 13 port has **not** been built yet. Numbers shown in
-> the UI are real outputs of the crawler — never placeholders, never mocked.
+> **no PHP runtime and no MySQL server**. Two editions ship here:
+>
+> 1. **Node 22 edition** (this directory root) — runnable today, persisted on
+>    **SQLite by default** (zero setup) or **MySQL 8** via
+>    `DB_CONNECTION=mysql` (production path, schema provided). This is the
+>    build that is exercised by `npm test`.
+> 2. **Laravel 13 + PHP 8.3 + MySQL 8 port** ([`laravel/`](laravel/)) — the
+>    stack the build prompt targets, ported line-for-line from the Node
+>    edition. **It has not been executed** (no PHP/composer in the build
+>    sandbox): it is parse-checked only, and `composer install` /
+>    `php artisan migrate` remain unverified. See
+>    [`laravel/README.md`](laravel/README.md) before relying on it.
+>
+> Numbers shown in the UI are real outputs of the crawler — never placeholders, never mocked.
 > Where a metric cannot be measured in this build (e.g. lab Core Web Vitals),
 > the limitation is stated in the UI (Settings → Transparency) instead of faked.
 
@@ -83,6 +89,7 @@ public/            dashboard (vanilla JS + ECharts) + bundled demo site
 database/          schema.sqlite.sql (local)  ·  schema.mysql8.sql (production DDL)
 docs/              the build spec + deployment notes
 test/              node:test suites — unit + a full end-to-end fixture crawl
+laravel/           Laravel 13 + PHP 8.3 + MySQL 8 port (unexecuted — see laravel/README.md)
 ```
 
 ## Deploying against MySQL 8
@@ -107,8 +114,9 @@ itself idempotently on boot/scan.
   Settings → Rule coverage).
 - **Nuxt/Lighthouse/CI badge** — spec §17 items are documented in the prompt but
   not part of this build.
-- The Laravel 13 codebase from the spec **has not been written** — see the
-  honesty notice above.
+- The **Laravel 13 port** (`laravel/`) exists but is **unexecuted** — no
+  `composer install`, no migration, no HTTP request has ever run against it.
+  Treat its first boot as beta; see `laravel/README.md`.
 
 ## License
 

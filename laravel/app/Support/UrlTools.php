@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Support;
+
+/**
+ * URL normalization shared by crawler and site rules — port of server/util.mjs.
+ * Strips fragments, drops tracking params, sorts the rest, optionally collapses
+ * directory-index files (/index.html → /) behind WEBOPTI_COLLAPSE_INDEX=0.
+ */
+final class UrlTools
+{
+    private const DROP_PARAM = '/^(utm_|gclid|fbclid|mc_cid|mc_eid|sessionid|sid|phpsessid|_ga)/i';
+
+    /** @return array{normalized:string, hash:string} */
+    public static function normalize(string $raw): array
+    {
+        $parts = parse_url($raw);
+        if ($parts === false || empty($parts['host'])) {
+            return ['normalized' => $raw, 'hash' => sha1('url:' . $raw)];
+        }
+        $scheme = strtolower($parts['scheme'] ?? 'http');
+        $host = strtolower($parts['host']);
+        $port = isset($parts['port']) ? (int) $parts['port'] : null;
+        if (($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443)) {
+            $port = null;
+        }
+        $path = $parts['path'] ?? '/';
+        if ($path === '') {
+            $path = '/';
+        }
+        if (env('WEBOPTI_COLLAPSE_INDEX', '1') !== '0') {
+            $path = preg_replace('#/(index)(\.(html?|php|aspx?|jsp))?$#i', '/', $path) ?? $path;
+        }
+
+        $query = '';
+        if (! empty($parts['query'])) {
+            parse_str($parts['query'], $params);
+            $params = array_filter($params, fn ($k) => ! preg_match(self::DROP_PARAM, (string) $k), ARRAY_FILTER_USE_KEY);
+            ksort($params);
+            $query = http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+            $query = $query === '' ? '' : '?' . $query;
+        }
+
+        $normalized = $scheme . '://' . $host . ($port ? ':' . $port : '') . $path . $query;
+        return ['normalized' => $normalized, 'hash' => hash('sha256', $normalized)];
+    }
+
+    public static function wordCount(string $text): int
+    {
+        $words = preg_split('/\s+/u', trim($text)) ?: [];
+        return count(array_filter($words, fn ($w) => $w !== ''));
+    }
+
+    public static function normalizeText(?string $text): string
+    {
+        return strtolower(preg_replace('/\s+/u', ' ', trim((string) $text)) ?? '');
+    }
+
+    public static function isLoopbackHost(string $host): bool
+    {
+        return (bool) preg_match('/^(localhost|127\.|0\.0\.0\.0|\[?::1\]?|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i', $host);
+    }
+}
