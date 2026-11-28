@@ -1,0 +1,8 @@
+node_modules/
+database/*.sqlite
+database/*.sqlite-shm
+database/*.sqlite-wal
+.env
+.DS_Store
+*.log
+public/vendor/echarts.min.js

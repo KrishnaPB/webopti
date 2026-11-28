@@ -1,0 +1,35 @@
+{
+  "name": "webopti",
+  "version": "1.0.0",
+  "description": "WebOpti — analyze every page of any website and optimize it to the fullest (Laravel 13 + MySQL 8 spec; runnable Node 22 edition in this sandbox)",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "scan": "node server/cli.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KrishnaPB/webopti.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/KrishnaPB/webopti/issues"
+  },
+  "homepage": "https://github.com/KrishnaPB/webopti#readme",
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "echarts": "^6.1.0",
+    "mysql2": "^3.24.6"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
