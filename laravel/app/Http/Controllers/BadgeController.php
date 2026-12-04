@@ -27,6 +27,7 @@ class BadgeController extends Controller
         $color = $score === null ? '#64748b' : ($score >= 90 ? '#16a34a' : ($score >= 70 ? '#ca8a04' : '#dc2626'));
         $valueWidth = max(38, 7 * strlen($label) + 10);
         $width = 82 + $valueWidth;
+        $center = 82 + intdiv($valueWidth, 2);
         $svg = <<<SVG
 <svg xmlns="http://www.w3.org/2000/svg" width="{$width}" height="20" role="img" aria-label="WebOpti: {$label}">
 <title>WebOpti: {$label}</title>
@@ -34,7 +35,7 @@ class BadgeController extends Controller
 <rect x="82" width="{$valueWidth}" height="20" fill="{$color}"/>
 <g fill="#fff" text-anchor="middle" font-family="ui-sans-serif,Verdana,sans-serif" font-size="11">
 <text x="41" y="14">WebOpti</text>
-<text x="{82 + (int) ($valueWidth / 2)}" y="14">{$label}</text>
+<text x="{$center}" y="14">{$label}</text>
 </g>
 </svg>
 SVG;

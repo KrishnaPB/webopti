@@ -23,9 +23,16 @@
   },
   "homepage": "https://github.com/KrishnaPB/webopti#readme",
   "dependencies": {
+    "axe-core": "^4.14.1",
     "cheerio": "^1.2.0",
+    "dictionary-en": "^4.0.0",
     "echarts": "^6.1.0",
-    "mysql2": "^3.24.6"
+    "ipaddr.js": "^2.5.0",
+    "mysql2": "^3.24.6",
+    "nspell": "^2.1.5",
+    "puppeteer-core": "^24.43.1",
+    "robots-parser": "^3.1.2",
+    "tldts": "^7.6.4"
   },
   "type": "module",
   "private": true,

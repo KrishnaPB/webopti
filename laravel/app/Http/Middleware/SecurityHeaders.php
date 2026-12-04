@@ -23,6 +23,9 @@ class SecurityHeaders
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
         ];
+        if ($request->is('embed/*')) {
+            unset($headers['Content-Security-Policy'], $headers['X-Frame-Options']);
+        }
         foreach ($headers as $name => $value) {
             $response->headers->set($name, $value);
         }

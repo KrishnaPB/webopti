@@ -39,8 +39,11 @@ class DemoController extends Controller
     public function serve(Request $request, ?string $path = null): Response
     {
         $path = $path === null || $path === '/' ? 'index.html' : ltrim($path, '/');
-        if (str_contains($path, '\0')) {
+        if (str_contains($path, "\0")) {
             return response('Bad path', 400);
+        }
+        if ($path === 'redirect' || $path === 'redirect-hop') {
+            return redirect($path === 'redirect' ? '/demo-site/redirect-hop' : '/demo-site/target.html', 301);
         }
         // Normalize and refuse traversal outside the fixture directory.
         $base = realpath(resource_path('demo-site'));

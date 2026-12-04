@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\ReportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Support\Facades\DB;
 
 class ScanController extends Controller
@@ -44,11 +44,12 @@ class ScanController extends Controller
     public function events(Request $request, int $id): Response
     {
         $callback = function () use ($id) {
-            $deadline = time() + 600; // never stream forever
-            while (time() < $deadline) {
+            // EventSource reconnects on EOF; keep each response shorter than the worker timeout.
+            $deadline = time() + 20;
+            while (! connection_aborted() && time() < $deadline) {
                 $scan = DB::table('scans')->where('id', $id)->first();
                 if (! $scan) {
-                    echo "data: {"type":"failed","message":"scan not found"}\n\n";
+                    echo 'data: {"type":"failed","message":"scan not found"}' . "\n\n";
                     @ob_flush(); @flush();
                     break;
                 }

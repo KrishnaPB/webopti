@@ -217,12 +217,13 @@ final class CrawlManager
 
         $i = 0;
         while ($i < count($frontier) && $committed < $budget) {
-            $batch = array_slice($frontier, $i, $concurrency);
+            $batch = array_slice($frontier, $i, min(max(1, $concurrency), $budget - $committed));
             $i += count($batch); // advance by what we actually sliced — frontier grows while we crawl
             foreach ($batch as $item) {
                 try {
                     $res = self::fetchAndPersistPage($scanId, $site, $item, $rootHost);
                 } catch (\Throwable $e) {
+                    logger()->warning('Page fetch failed', ['scan_id' => $scanId, 'reason' => $e->getMessage()]);
                     $failed++;
                     continue;
                 }
@@ -273,13 +274,12 @@ final class CrawlManager
                 continue;
             }
             $seenSite[$key] = true;
-            try {
-                self::insertIssue($scanId, $site->id, $si['pageId'], $si);
-            } catch (\Throwable $e) {
-                logger()->error('site issue insert failed', ['rule' => $si['ruleId'], 'error' => $e->getMessage()]);
-            }
+            self::insertIssue($scanId, $site->id, $si['pageId'], $si);
         }
 
+        if (! $committed && $failed) {
+            throw new \RuntimeException('No pages could be audited. See the scan worker log.');
+        }
         self::aggregateAndFinalize($scanId, $site->id, $ok, $failed, $bytesTotal, $requestsTotal, $t0);
     }
 
@@ -287,6 +287,9 @@ final class CrawlManager
     private static function fetchAndPersistPage(int $scanId, object $site, array $item, string $siteHost): ?array
     {
         $res = Fetcher::fetch($item['url']);
+        if ($res['error'] && ! $res['redirectChain']) {
+            throw new \RuntimeException($res['error']);
+        }
         $ct = strtolower($res['headers']['content-type'] ?? '');
         $chain = $res['redirectChain'];
 

@@ -33,6 +33,8 @@ final class Fetcher
             $setCookies = [];
             curl_setopt_array($ch, [
                 CURLOPT_CUSTOMREQUEST => $method,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+                CURLOPT_NOBODY => $method === 'HEAD',
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_HEADER => true,
                 CURLOPT_FOLLOWLOCATION => false,
@@ -78,7 +80,7 @@ final class Fetcher
             $timings = [
                 'dnsMs' => (float) (($info['namelookup_time'] ?? 0) * 1000),
                 'tcpMs' => (float) ((($info['connect_time'] ?? 0) - ($info['namelookup_time'] ?? 0)) * 1000),
-                'tlsMs' => (float) ((($info['appconnect_time'] ?? 0) - ($info['connect_time'] ?? 0)) * 1000),
+                'tlsMs' => max(0, (($info['appconnect_time'] ?? 0) - ($info['connect_time'] ?? 0)) * 1000),
                 'ttfbMs' => (float) (($info['starttransfer_time'] ?? 0) * 1000),
                 'totalMs' => (float) (($info['total_time'] ?? 0) * 1000),
             ];

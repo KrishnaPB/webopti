@@ -1,0 +1,68 @@
+name: WebOpti verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: webopti
+          MYSQL_USER: webopti
+          MYSQL_PASSWORD: fixture-only
+          MYSQL_ROOT_PASSWORD: fixture-root
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h localhost" --health-interval=5s --health-timeout=4s --health-retries=30
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:8080
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_DATABASE: webopti
+      DB_USERNAME: webopti
+      DB_PASSWORD: fixture-only
+      QUEUE_CONNECTION: database
+      WEBOPTI_ALLOW_PRIVATE: '1'
+      CHROME_BIN: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, dom, mbstring, zip, simplexml, pdo_mysql, pcntl
+          tools: composer:v2
+          coverage: none
+      - run: npm ci && npm test
+        env:
+          DB_CONNECTION: sqlite
+      - name: Install and test the PHP application
+        working-directory: laravel
+        run: |
+          cp .env.example .env
+          composer install --no-interaction --prefer-dist
+          find app bootstrap config database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+          php artisan key:generate
+          php artisan migrate --force --seed
+          composer test
+      - name: Crawl, queue, browser and exports against MySQL
+        run: |
+          cd laravel
+          PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8080 --no-reload > "$RUNNER_TEMP/webopti-server.log" 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          curl --retry 15 --retry-all-errors --retry-delay 1 -fsS "$APP_URL/api/v1/health"
+          php artisan webopti:demo
+          cd ..
+          node tools/smoke-laravel.mjs
+      - name: Failure diagnostics
+        if: failure()
+        run: tail -100 laravel/storage/logs/laravel.log "$RUNNER_TEMP/webopti-server.log" || true
