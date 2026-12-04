@@ -258,10 +258,11 @@ export function evaluatePage(ctx) {
   if (cdnScripts.some(el => !$(el).attr('integrity'))) F('SEC-025', 'notice', 'CDN script tag without SRI integrity', { count: cdnScripts.filter(el => !$(el).attr('integrity')).length });
 
   // ---------- a11y ----------
+  const labelFor = new Set($('label[for]').toArray().map(el=>$(el).attr('for')));
   let unlabeled = 0;
   $('input,select,textarea').toArray().forEach(el => {
     const id = $(el).attr('id');
-    const hasLabel = (id && $(`label[for="${id}"]`).length > 0) || $(el).closest('label').length > 0 || $(el).attr('aria-label') || $(el).attr('aria-labelledby');
+    const hasLabel = (id && labelFor.has(id)) || $(el).closest('label').length > 0 || $(el).attr('aria-label') || $(el).attr('aria-labelledby');
     if (!hasLabel) unlabeled++;
   });
   if (unlabeled) F('A11Y-003', 'critical', `${unlabeled} form control(s) without label`, { count: unlabeled });

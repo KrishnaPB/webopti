@@ -550,9 +550,11 @@ final class PageAuditor
 
         // ---------- a11y ----------
         $unlabeled = 0;
+        $labels = [];
+        foreach ($parser->elements('label[for]') as $label) { $labels[$label->getAttribute('for')] = true; }
         foreach ($parser->elements('input,select,textarea') as $el) {
             $id = $parser->attr($el, 'id');
-            $hasLabel = ($id !== null && $parser->count('label[for="' . $id . '"]') > 0)
+            $hasLabel = ($id !== null && isset($labels[$id]))
                 || $parser->closest($el, 'label') !== null
                 || $parser->attr($el, 'aria-label') !== null
                 || $parser->attr($el, 'aria-labelledby') !== null;

@@ -30,7 +30,7 @@ final class HtmlParser
         libxml_clear_errors();
         libxml_use_internal_errors($prev);
         $this->xpath = new DOMXPath($this->dom);
-        foreach ($this->xpath->query('//pi') ?: [] as $pi) {
+        foreach ($this->xpath->query('//processing-instruction()') ?: [] as $pi) {
             $pi->parentNode?->removeChild($pi); // drop the encoding PI we injected
         }
     }
@@ -38,20 +38,15 @@ final class HtmlParser
     /** @return array<int, DOMElement> */
     public function elements(string $selectorList, ?DOMElement $context = null): array
     {
+        $queries = [];
+        foreach (array_filter(array_map('trim', explode(',', $selectorList))) as $selector) {
+            $queries[] = $this->selectorToXPath($selector, $context !== null);
+        }
+        if ($queries === []) { return []; }
         $out = [];
-        foreach (array_map('trim', explode(',', $selectorList)) as $selector) {
-            if ($selector === '') {
-                continue;
-            }
-            $query = $this->selectorToXPath($selector, $context !== null);
-            $list = $this->xpath->query($query, $context);
-            if ($list instanceof DOMNodeList) {
-                foreach ($list as $node) {
-                    if ($node instanceof DOMElement) {
-                        $out[] = $node;
-                    }
-                }
-            }
+        // XPath union preserves document order and does not double-count matching elements.
+        foreach ($this->xpath->query(implode(' | ', $queries), $context) ?: [] as $node) {
+            if ($node instanceof DOMElement) { $out[] = $node; }
         }
         return $out;
     }
@@ -112,7 +107,8 @@ final class HtmlParser
     private function selectorToXPath(string $selector, bool $relative): string
     {
         $axis = $relative ? './/' : '//';
-        $steps = preg_split('/\s+/', trim($selector)) ?: [];
+        // Whitespace inside an attribute value is not a descendant combinator.
+        $steps = preg_split('/\[[^\]]*\](*SKIP)(*F)|\s+/', trim($selector)) ?: [];
         $parts = array_map(fn (string $step) => $this->simpleStepToXPath($step), $steps);
         return $axis . implode('//', $parts);
     }
