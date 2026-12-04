@@ -15,6 +15,12 @@ final class UrlToolsTest extends TestCase
         $this->assertSame('https://example.com/Path/?a=1&b=2', $a['normalized']);
     }
 
+    public function test_encoded_delimiters_and_repeated_query_keys_are_not_lost(): void
+    {
+        $result = UrlTools::normalize('https://example.test/?b=two%26three&a=1&a=2');
+        $this->assertSame('https://example.test/?a=1&a=2&b=two%26three', $result['normalized']);
+    }
+
     public function test_default_ports_are_dropped(): void
     {
         $this->assertSame(

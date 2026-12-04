@@ -310,13 +310,37 @@ export async function auditPage(input, deps = {}) {
           url,
         )
       : { status: 'not requested' };
+  const measuredRules = [];
   if (browser.status === 'measured') {
     const add = (id, key, when) => {
       if (when) push(id, { [key]: browser[key], viewport: 375 }, 'Chromium mobile snapshot');
     };
+    const mapping = {
+      'image-alt': 'A11Y-001',
+      'color-contrast': 'A11Y-002',
+      label: 'A11Y-003',
+      'select-name': 'A11Y-003',
+      'html-has-lang': 'A11Y-005',
+      'aria-roles': 'A11Y-007',
+      'aria-valid-attr': 'A11Y-007',
+      'aria-valid-attr-value': 'A11Y-007',
+      'aria-required-attr': 'A11Y-007',
+      'duplicate-id-aria': 'A11Y-008',
+      'link-name': 'A11Y-010',
+      'video-caption': 'A11Y-014',
+      'aria-hidden-focus': 'A11Y-018',
+      'frame-title': 'BP-013',
+    };
+    const grouped = new Map();
     for (const v of browser.violations) {
-      if (v.id === 'color-contrast') push('A11Y-002', v, 'axe-core');
-      if (v.id === 'aria-hidden-focus') push('A11Y-018', v, 'axe-core');
+      const id = mapping[v.id];
+      if (!id) continue;
+      if (!grouped.has(id)) grouped.set(id, []);
+      grouped.get(id).push(v);
+    }
+    for (const [id, violations] of grouped) {
+      measuredRules.push(id);
+      push(id, { violations }, 'axe-core (mobile snapshot)');
     }
     add(
       'A11Y-012',
@@ -333,7 +357,6 @@ export async function auditPage(input, deps = {}) {
     add('MOBILE-010', 'smallInputs', browser.smallInputs);
   }
   const { lab, field, labStatus, fieldStatus } = await (deps.providers || providers)(url, withinBudget);
-  const measuredRules = [];
   const labSeverity = {
     lcpMs: [4000, 'critical'],
     cls: [0.25, 'critical'],
@@ -351,6 +374,7 @@ export async function auditPage(input, deps = {}) {
       ['PERF-010', 'unusedCssBytes', 100000],
       ['PERF-011', 'unusedJsBytes', 150000],
       ['PERF-021', 'thirdPartyRatio', 0.3],
+      ['PERF-033', 'longestTaskMs', 200],
       ['A11Y-019', 'accessibility', 80, true],
       ['BP-015', 'best-practices', 80, true],
       ['PERF-038', 'performance', 50, true],
@@ -393,6 +417,7 @@ export async function auditPage(input, deps = {}) {
       unmeasured,
       resources: obs.status,
       browser: browser.status,
+      axe: browser.axe ?? null,
       spellcheck: misspelled === null ? 'not requested or unsupported language' : 'sampled',
       labStatus,
       fieldStatus,

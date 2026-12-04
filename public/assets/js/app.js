@@ -252,6 +252,7 @@ async function openDrawer(p) {
   const m = p.measurements;
   if (m) {
     rows.push(['Layout / axe', m.browser], ['Asset sampling', m.resources], ['Mobile Lighthouse lab', m.labStatus], ['Mobile CrUX field (p75)', m.fieldStatus]);
+    if (m.axe) rows.push(['axe-core ' + m.axe.version, `${m.axe.violations.length} violated rules · ${m.axe.needsReview.length} require review`]);
     if (m.lab) rows.push(['Lab source / captured', [m.lab.source,m.lab.device,m.lab.capturedAt].filter(Boolean).join(' · ')], ['Lab LCP / FCP / Speed Index', [m.lab.lcpMs,m.lab.fcpMs,m.lab.speedIndexMs].map(fmtMs).join(' / ')], ['Lab CLS', m.lab.cls ?? '—'], ['Lab TBT (not INP)', fmtMs(m.lab.tbtMs)]);
     if (m.field) rows.push(['Field LCP / INP', [m.field.lcpMs,m.field.inpMs].map(fmtMs).join(' / ')], ['Field CLS', m.field.cls ?? '—']);
   } else rows.push(['Extended measurements', 'Not recorded']);

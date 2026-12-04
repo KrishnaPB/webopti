@@ -26,10 +26,30 @@ export function fromLighthouse(lhr, source = 'Lighthouse (PageSpeed Insights)') 
     if (total) thirdPartyRatio = external / total;
   }
   const wasted = lhr.audits['unused-css-rules']?.details?.items;
+  const tasks = lhr.audits['long-tasks']?.details?.items;
+  const opportunities = Object.entries(lhr.audits)
+    .filter(
+      ([, a]) =>
+        a?.details?.type === 'opportunity' &&
+        (number(a.details.overallSavingsMs) > 0 || number(a.details.overallSavingsBytes) > 0),
+    )
+    .map(([id, a]) => ({
+      id,
+      estimatedSavingsMs: number(a.details.overallSavingsMs),
+      estimatedSavingsBytes: number(a.details.overallSavingsBytes),
+    }))
+    .sort((a, b) => (b.estimatedSavingsMs ?? 0) - (a.estimatedSavingsMs ?? 0))
+    .slice(0, 15);
   const report = {
     source,
     device: lhr.configSettings?.formFactor || 'mobile',
     capturedAt: lhr.fetchTime ?? null,
+    lighthouseVersion: lhr.lighthouseVersion || null,
+    ttfbMs: metric('server-response-time'),
+    longestTaskMs: Array.isArray(tasks)
+      ? tasks.reduce((m, t) => Math.max(m, number(t.duration) ?? 0), 0)
+      : null,
+    opportunities,
     lcpMs: metric('largest-contentful-paint'),
     cls: metric('cumulative-layout-shift'),
     fcpMs: metric('first-contentful-paint'),

@@ -69,7 +69,7 @@ jobs:
       - name: Bootstrap the dependency lock for this branch
         if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'arena/1fde2705-webopti'
         run: |
-          gzip -cn laravel/composer.lock | base64 -w0 | fold -w 12000 | awk '{print "::notice title=Resolved public lock " NR "::" $0}'
+          xz -9ec laravel/composer.lock | base64 -w0 | fold -w 3800 | awk '{print "::notice title=Resolved public lock " NR "::" $0}'
       - name: Boot, migrate, seed and run PHPUnit
         working-directory: laravel
         run: |

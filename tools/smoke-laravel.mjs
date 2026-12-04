@@ -29,6 +29,8 @@ assert(scan.score_composite >= 0 && scan.score_composite <= 100);
 const pages = (await api(`scans/${id}/pages`)).pages;
 const home = pages.find((p) => Number(p.depth) === 0);
 assert.equal(home.measurements.browser, 'measured');
+assert(home.measurements.axe?.version);
+assert(home.measurements.axe.violations.some((v) => v.id === 'image-alt' && v.count > 0));
 assert.equal(home.measurements.lab?.source, 'Lighthouse (local report)');
 assert(home.measurements.lab.lcpMs > 0);
 assert.equal(home.measurements.field, null, 'CrUX must not invent field data for a loopback site');
@@ -67,13 +69,14 @@ try {
   await page.waitForSelector('#pageDrawer.open');
   assert.match(await page.$eval('#drawerMetrics', (el) => el.textContent), /Lighthouse/);
   await page.waitForSelector('#drawerIssues button');
-  await page.click('#drawerIssues button');
+  await page.waitForFunction(() => document.querySelector('#pageDrawer').getBoundingClientRect().right <= window.innerWidth + 1);
+  await page.locator('#drawerIssues button').click();
   await page.waitForSelector('#issueModal.open');
   assert(await page.$eval('#modalFixTitle', (el) => el.textContent.length > 4));
   assert(await page.$eval('#modalEvidence', (el) => el.textContent.length > 1));
   const [changed] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === 'PATCH'),
-    page.click('#issueModal [data-status-action="fixed"]'),
+    page.locator('#issueModal [data-status-action="fixed"]').click(),
   ]);
   assert.equal(changed.status(), 200);
   const detail = await fetch(changed.url()).then((r) => r.json());
@@ -89,7 +92,8 @@ try {
     ).status,
     200,
   );
-  await page.click('#drawerClose');
+  await page.waitForSelector('#issueModal', {hidden:true});
+  await page.locator('#drawerClose').click();
   await page.click('button[data-view="dashboard"]');
   console.log('Dashboard hydrated; requesting a queued rescan.');
   const [post] = await Promise.all([

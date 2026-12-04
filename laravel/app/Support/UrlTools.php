@@ -34,11 +34,16 @@ final class UrlTools
 
         $query = '';
         if (! empty($parts['query'])) {
-            parse_str($parts['query'], $params);
-            $params = array_filter($params, fn ($k) => ! preg_match(self::DROP_PARAM, (string) $k), ARRAY_FILTER_USE_KEY);
-            ksort($params);
-            $query = http_build_query($params, '', '&', PHP_QUERY_RFC3986);
-            $query = $query === '' ? '' : '?' . $query;
+            $pairs = [];
+            foreach (explode('&', $parts['query']) as $part) {
+                if ($part === '') { continue; }
+                [$key, $value] = array_pad(explode('=', $part, 2), 2, '');
+                $key = urldecode($key);
+                if (! preg_match(self::DROP_PARAM, $key)) { $pairs[] = [$key, urldecode($value)]; }
+            }
+            usort($pairs, fn ($a, $b) => strcmp($a[0], $b[0]));
+            $encode = fn ($v) => str_replace('%2A', '*', urlencode($v)); // URLSearchParams form encoding
+            if ($pairs !== []) { $query = '?' . implode('&', array_map(fn ($pair) => $encode($pair[0]) . '=' . $encode($pair[1]), $pairs)); }
         }
 
         $normalized = $scheme . '://' . $host . ($port ? ':' . $port : '') . $path . $query;

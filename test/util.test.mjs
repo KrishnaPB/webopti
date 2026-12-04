@@ -17,7 +17,10 @@ test('normalizeUrl collapses directory index files by default', () => {
 });
 
 test('normalizeUrl keeps non-index paths intact', () => {
-  assert.equal(new URL(normalizeUrl('https://example.com/services.html').normalized).pathname, '/services.html');
+  assert.equal(
+    new URL(normalizeUrl('https://example.com/services.html').normalized).pathname,
+    '/services.html',
+  );
 });
 
 test('normalizeUrl drops tracking params, sorts the rest', () => {
@@ -52,4 +55,11 @@ test('wordCount handles empty and normal text', () => {
 
 test('esc escapes HTML-significant characters', () => {
   assert.equal(esc('<a href="x">&\''), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
+});
+
+test('encoded delimiters and repeated query keys are not lost', () => {
+  assert.equal(
+    normalizeUrl('https://example.test/?b=two%26three&a=1&a=2').normalized,
+    'https://example.test/?a=1&a=2&b=two%26three',
+  );
 });

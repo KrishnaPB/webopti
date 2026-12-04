@@ -95,3 +95,64 @@ test('external providers are not called for private URLs or when outside the per
   assert.equal(b.lab, null);
   assert.equal(calls, 0);
 });
+
+test('PSI and CrUX use independent mobile contracts; provider absence never fabricates a metric', async (t) => {
+  const raw = 'https://example.test/page';
+  for (const [k, v] of Object.entries({
+    WEBOPTI_AUDIT_ORIGINS: 'https://example.test',
+    PSI_API_KEY: 'fixture-psi',
+    CRUX_API_KEY: 'fixture-crux',
+  })) {
+    const old = process.env[k];
+    process.env[k] = v;
+    t.after(() => (old === undefined ? delete process.env[k] : (process.env[k] = old)));
+  }
+  let count = 0;
+  const send = async (endpoint, opts) => {
+    const u = new URL(endpoint);
+    count++;
+    if (u.hostname === 'www.googleapis.com') {
+      assert.equal(u.searchParams.get('strategy'), 'mobile');
+      assert.equal(u.searchParams.get('url'), raw);
+      assert.equal(opts.headers['X-Goog-Api-Key'], 'fixture-psi');
+      assert(!u.searchParams.has('key'));
+      return Response.json({
+        lighthouseResult: {
+          audits: {
+            'largest-contentful-paint': { numericValue: 1600 },
+            'long-tasks': { details: { items: [{ duration: 310 }] } },
+            'unused-javascript': {
+              details: { type: 'opportunity', overallSavingsMs: 100, overallSavingsBytes: 42300, items: [] },
+            },
+          },
+        },
+      });
+    }
+    assert.equal(u.hostname, 'chromeuxreport.googleapis.com');
+    assert.equal(opts.method, 'POST');
+    assert.deepEqual(JSON.parse(opts.body), { url: raw, formFactor: 'PHONE' });
+    return Response.json({
+      record: {
+        key: { url: raw, formFactor: 'PHONE' },
+        metrics: { interaction_to_next_paint: { percentiles: { p75: 215 } } },
+      },
+    });
+  };
+  const r = await providers(raw, true, send, async () => {});
+  assert.equal(count, 2);
+  assert.equal(r.labStatus, 'measured');
+  assert.equal(r.fieldStatus, 'measured');
+  assert.equal(r.lab.lcpMs, 1600);
+  assert.equal(r.lab.tbtMs, null);
+  assert.equal(r.lab.longestTaskMs, 310);
+  assert.equal(r.lab.opportunities[0].estimatedSavingsMs, 100);
+  assert.equal(r.field.inpMs, 215);
+  assert.equal(r.field.lcpMs, null);
+  const unavailable = await providers(
+    raw,
+    true,
+    async () => new Response(null, { status: 404 }),
+    async () => {},
+  );
+  assert.deepEqual(unavailable, { lab: null, field: null, labStatus: 'no data', fieldStatus: 'no data' });
+});

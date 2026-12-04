@@ -10,8 +10,7 @@ export function normalizeUrl(raw) {
   // drop tracking params, sort the rest
   const drop = /^(utm_|gclid|fbclid|mc_cid|mc_eid|sessionid|sid|phpsessid|_ga)/i;
   for (const k of [...u.searchParams.keys()]) if (drop.test(k)) u.searchParams.delete(k);
-  const pairs = [...u.searchParams.entries()].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-  u.search = pairs.length ? '?' + pairs.map(([k, v]) => `${k}=${v}`).join('&') : '';
+  u.searchParams.sort(); // keep repeated parameters and encoded separators intact
   // trailing slash policy: keep path as-is except root stays '/'
   if (u.pathname === '') u.pathname = '/';
   // collapse directory index files to their directory (duplicate-content guard, on by default)

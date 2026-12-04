@@ -137,17 +137,30 @@ export async function layout(html, css, url) {
           ).length,
     );
     await page.evaluate(axe.source);
-    const violations = await page.evaluate(async () => {
+    const axeResult = await page.evaluate(async () => {
       const r = await window.axe.run(document, {
-        runOnly: { type: 'rule', values: ['color-contrast', 'aria-hidden-focus'] },
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+        // Results are persisted as bounded rule IDs/selectors, never raw page HTML.
+        resultTypes: ['violations', 'incomplete'],
       });
-      return r.violations.map((v) => ({
-        id: v.id,
-        count: v.nodes.length,
-        selectors: v.nodes.slice(0, 3).map((n) => n.target),
-      }));
+      return {
+        version: r.testEngine.version,
+        violations: r.violations.map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          count: v.nodes.length,
+          selectors: v.nodes.slice(0, 3).map((n) => n.target.map((x) => String(x).slice(0, 180))),
+        })),
+        needsReview: r.incomplete.map((v) => v.id),
+      };
     });
-    return { status: 'measured', source: 'Chromium snapshot + axe-core', ...metrics, violations };
+    return {
+      status: 'measured',
+      source: 'Chromium snapshot + axe-core',
+      ...metrics,
+      axe: axeResult,
+      violations: axeResult.violations,
+    };
   } catch (e) {
     const reason = String(e.message).split('\n')[0].slice(0, 180);
     return { status: `browser unavailable: ${reason}` };
