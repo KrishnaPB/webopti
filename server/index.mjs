@@ -168,7 +168,7 @@ async function api(req, res, url) {
   if (scanId && parts.length === 5 && /^report\.(csv|json)$/.test(parts[4])) {
     const fmt = parts[4].split('.')[1];
     const issues = await query('SELECT i.*, p.url AS page_url FROM issues i LEFT JOIN pages p ON p.id = i.page_id WHERE i.scan_id = ? ORDER BY i.severity, i.category', [scanId]);
-    if (fmt === 'json') return J(200, { issues, generated_at: nowIso() }, { 'Content-Disposition': `attachment; filename="webopti-scan-${scanId}.json"` }), true;
+    if (fmt === 'json') return J(200, { scan_id:scanId, issues, pages:await pageMeasurements(scanId), generated_at: nowIso() }, { 'Content-Disposition': `attachment; filename="webopti-scan-${scanId}.json"` }), true;
     const csv = ['rule_id,severity,category,title,page_url,status'].concat(issues.map(i => [i.rule_id, i.severity, i.category, csvEsc(i.title), csvEsc(i.page_url || 'site-wide'), i.status].join(','))).join('\n');
     return sendText(res, 200, csv, 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="webopti-scan-${scanId}.csv"` }), true;
   }
@@ -182,7 +182,7 @@ async function api(req, res, url) {
     const pages = await query('SELECT * FROM pages WHERE scan_id = ?', [scanId]);
     const recs = await query('SELECT r.* FROM recommendations r JOIN issues i ON i.id = r.issue_id WHERE i.scan_id = ?', [scanId]);
     const recsByIssue = new Map(recs.map(r => [r.issue_id, r]));
-    const zip = buildOptimizationPack({ site, scan, issues, recsByIssue, pages });
+    const zip = buildOptimizationPack({ site, scan, issues, recsByIssue, pages, measurements:await pageMeasurements(scanId) });
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="webopti-optimization-pack-${scanId}.zip"`, 'Content-Length': zip.length, ...STRICT_HEADERS });
     return res.end(zip), true;
   }
@@ -190,6 +190,10 @@ async function api(req, res, url) {
   return false;
 }
 const safeJson = (s, raw = false) => { try { return JSON.parse(s); } catch { return raw ? null : s; } };
+async function pageMeasurements(id) {
+  const rows=await query('SELECT p.url, a.measurements FROM pages p LEFT JOIN page_audits a ON a.page_id=p.id WHERE p.scan_id=? ORDER BY p.id',[id]);
+  return rows.map(p=>({...p,measurements:safeJson(p.measurements)}));
+}
 const csvEsc = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
 
 // ---------- demo helpers ----------

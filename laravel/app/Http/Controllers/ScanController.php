@@ -190,7 +190,7 @@ class ScanController extends Controller
             return response()->json(['error' => 'scan not found'], 404);
         }
         $issues = ReportService::issuesWithPages($id);
-        $payload = ['scan_id' => $id, 'generated_at' => gmdate('c'), 'issues' => $issues];
+        $payload = ['scan_id' => $id, 'generated_at' => gmdate('c'), 'issues' => $issues, 'pages' => ReportService::measurements($id)];
         return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), 200, [
             'Content-Type' => 'application/json',
             'Content-Disposition' => 'attachment; filename="webopti-scan-' . $id . '.json"',

@@ -38,7 +38,7 @@ export function zipStore(entries) {
 }
 
 // ---------- Optimization Pack ----------
-export function buildOptimizationPack({ site, scan, issues, recsByIssue, pages }) {
+export function buildOptimizationPack({ site, scan, issues, recsByIssue, pages, measurements=[] }) {
   const grade = scan.grade || '—';
   const sevCount = countSev(issues);
   const uniqueRules = new Map();
@@ -47,6 +47,7 @@ export function buildOptimizationPack({ site, scan, issues, recsByIssue, pages }
 
   const entries = [];
   entries.push({ name: 'README.md', data: packReadme({ site, scan, sevCount, grade, uniqueRules }) });
+  entries.push({name:'measurements.json',data:JSON.stringify(measurements,null,2)});
   entries.push({ name: 'issues.json', data: JSON.stringify(issues.map(serializeIssue), null, 2) });
 
   let i = 0;
@@ -70,7 +71,7 @@ export function buildOptimizationPack({ site, scan, issues, recsByIssue, pages }
       `## Applicable pages`,
       ...list.slice(0, 50).map(x => `- ${x.page_url || 'site-wide'}${x.severity === 'critical' ? ' ⚠️' : ''}`),
       ``,
-      rec?.snippets_json ? snippetsToMd(JSON.parse(rec.snippets_json)) : (rec?.snippet ? '## Suggested fix\n```\n' + rec.snippet + '\n```' : ''),
+      rec?.snippets_json ? snippetsToMd(typeof rec.snippets_json === 'string' ? JSON.parse(rec.snippets_json) : rec.snippets_json) : (rec?.snippet ? '## Suggested fix\n```\n' + rec.snippet + '\n```' : ''),
       ``,
     ].join('\n');
     entries.push({ name: `fixes/${String(i).padStart(2, '0')}-${slug}.md`, data: md });
@@ -134,9 +135,9 @@ function snippetsToMd(snippets) {
 
 function buildSitemap(urls, rootUrl) {
   const origin = originOf(rootUrl);
-  const today = new Date().toISOString().slice(0, 10);
+
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    urls.map(u => `  <url><loc>${esc(u)}</loc><lastmod>${today}</lastmod></url>`).join('\n') + `\n</urlset>\n`;
+    urls.map(u => `  <url><loc>${esc(u)}</loc></url>`).join('\n') + `\n</urlset>\n`;
 }
 
 function packReadme({ site, scan, sevCount, grade, uniqueRules }) {

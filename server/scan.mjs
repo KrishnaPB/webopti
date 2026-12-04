@@ -243,7 +243,7 @@ async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget
     const sameHost = (() => { try { return new URL(res.finalUrl).hostname === rootHost; } catch { return false; } })();
     return { item, pageRow: rows[0], textSample: '', internalLinks: sameHost ? [res.finalUrl] : [], resourceCount: 1 };
   }
-  const isHtml = /text\/html|application\/xhtml/i.test(ct);
+  const isHtml = /text\/html|application\/xhtml/i.test(ct) || (/text\/plain/i.test(ct) && /^\s*(?:<!doctype html|<html\b)/i.test(res.body.subarray(0,256).toString()));
   if (!isHtml) return { item, pageRow: null, skipped: true };
 
   const html = res.body.toString('utf8');

@@ -14,12 +14,14 @@ function schemaNodes($){const nodes=[];function walk(n){if(Array.isArray(n)){n.f
   for(const e of $('script[type="application/ld+json"]').toArray())try{walk(JSON.parse($(e).text()));}catch{/* parse failures belong to ONPAGE-031 */}return nodes;}
 export async function auditPage(input,deps={}){
   const {url,html,status,headers:h={},robotsText='',depth=0,withinBudget=false,config={}}=input;
-  const $=cheerio.load(html),u=new URL(url),indexable=status===200 && !/noindex|\bnone\b/i.test(($('meta[name=robots]').attr('content')||'')+' '+(h['x-robots-tag']||''));
+  const parseErrors=new Set();
+  const $=cheerio.load(html,{onParseError:e=>{if(e.code!=='missing-doctype')parseErrors.add(e.code);}}),u=new URL(url),indexable=status===200 && !/noindex|\bnone\b/i.test(($('meta[name=robots]').attr('content')||'')+' '+(h['x-robots-tag']||''));
   const desc=$('meta[name=description]').attr('content')||'',lang=$('html').attr('lang')||'';
   const canonical=absolute($('link[rel~=canonical]').attr('href'),url);
   const focus=clean(config.focusKeywords?.[u.pathname] || $('meta[name="focus-keyword"]').attr('content') || config.focusKeyword).slice(0,160);
   const hreflang=$('link[hreflang][href]').toArray().slice(0,100).map(e=>({lang:clean($(e).attr('hreflang')),url:absolute($(e).attr('href'),url)})).filter(x=>x.url);
   const findings=[], push=(id,evidence,source='HTML')=>findings.push(finding(id,source,evidence));
+  if(parseErrors.size)push('BP-009',{parseErrors:sampled(...parseErrors)},'HTML5 parser');
   const links=$('a[href]').toArray().map(e=>({url:absolute($(e).attr('href'),url),text:clean($(e).text()||$(e).attr('aria-label')||$(e).find('img').attr('alt'))})).filter(l=>l.url);
   const sensitive=links.filter(l=>new URL(l.url).origin===u.origin && sensitivePath(new URL(l.url).pathname));
   if(sensitive.length)push('SEC-024',{linkedPaths:sampled(sensitive.map(l=>new URL(l.url).pathname)),confirmedExposure:false},'HTML reference only; sensitive target not fetched');
@@ -80,17 +82,23 @@ export async function auditPage(input,deps={}){
     for(const v of browser.violations){if(v.id==='color-contrast')push('A11Y-002',v,'axe-core');if(v.id==='aria-hidden-focus')push('A11Y-018',v,'axe-core');}
     add('A11Y-012','reducedAnimations',browser.animations>0&&browser.reducedAnimations>=browser.animations);
     add('A11Y-013','undersized',browser.undersized);add('MOBILE-002','smallCrowded',browser.smallCrowded);
-    add('MOBILE-003','bodyFontPx',browser.bodyFontPx<12);add('MOBILE-004','scrollWidth',browser.scrollWidth>375);add('MOBILE-005','wide',browser.wide);
+    add('MOBILE-003','bodyFontPx',browser.bodyFontPx<12);add('MOBILE-004','scrollWidth',browser.scrollWidth>(browser.layoutWidth??375));add('MOBILE-005','wide',browser.wide);
     add('MOBILE-006','overlays',browser.overlays);add('MOBILE-007','hover',browser.hover);add('MOBILE-010','smallInputs',browser.smallInputs);
   }
   const {lab,field,labStatus,fieldStatus}=await (deps.providers||providers)(url,withinBudget);
   const measuredRules=[];
-  if(lab){for(const [id,key,threshold,below] of [['PERF-001','lcpMs',2500],['PERF-002','cls',.1],['PERF-003','tbtMs',200],['PERF-004','fcpMs',1800],['PERF-005','speedIndexMs',3400],['PERF-010','unusedCssBytes',100000],['PERF-011','unusedJsBytes',150000],['A11Y-019','accessibility',80,true],['BP-015','best-practices',80,true],['PERF-038','performance',50,true],['MOBILE-009','performance',50,true],['BP-003','consoleErrors',0]]){
+  if(lab){for(const [id,key,threshold,below] of [['PERF-001','lcpMs',2500],['PERF-002','cls',.1],['PERF-003','tbtMs',200],['PERF-004','fcpMs',1800],['PERF-005','speedIndexMs',3400],['PERF-010','unusedCssBytes',100000],['PERF-011','unusedJsBytes',150000],['PERF-021','thirdPartyRatio',.3],['A11Y-019','accessibility',80,true],['BP-015','best-practices',80,true],['PERF-038','performance',50,true],['MOBILE-009','performance',50,true],['BP-003','consoleErrors',0]]){
       if(!Number.isFinite(lab[key]))continue;measuredRules.push(id);if(below?lab[key]<threshold:lab[key]>threshold)push(id,{[key]:lab[key],threshold,device:lab.device},lab.source);}}
   if(!measuredRules.includes('BP-003')&&$('[onerror]').length)push('BP-003',{inlineErrorHandlers:$('[onerror]').length},'HTML risk indicator, not an observed console error');
   if(field && (field.lcpMs>2500||field.inpMs>200||field.cls>.1))push('MOBILE-011',field,field.source);
   if(input.timings?.tcpMs>500||input.timings?.tlsMs>500)push('PERF-036',{tcpMs:input.timings.tcpMs,tlsMs:input.timings.tlsMs},'fetch timing');
   const sizes=input.imageBytes||[];if(sizes.some((n,i)=>n>(i===0?200000:100000)))push('ONPAGE-025',{maxBytes:Math.max(...sizes)},'same-origin image HEAD');
   if(sizes[0]>500000)push('PERF-034',{bytes:sizes[0]},'first image (hero candidate), HEAD');
-  return {findings,measuredRules,facts:{hreflang,indexable,focus,desc,lang,canonical},measurements:{at:new Date().toISOString(),resources:obs.status,browser:browser.status,spellcheck:misspelled===null?'not requested or unsupported language':'sampled',labStatus,fieldStatus,lab,field}};
+  const unmeasured={};
+  if(browser.status!=='measured')unmeasured.layout=browser.status;
+  if(!lab)unmeasured.lab=labStatus;
+  if(!field)unmeasured.field=fieldStatus;
+  if(!obs.external.length)unmeasured.externalLinks='No allowed external HEAD response in sample';
+  if(!obs.assets.length)unmeasured.externalCssJs='No sampled first-party asset response';
+  return {findings,measuredRules,facts:{hreflang,indexable,focus,desc,lang,canonical},measurements:{at:new Date().toISOString(),unmeasured,resources:obs.status,browser:browser.status,spellcheck:misspelled===null?'not requested or unsupported language':'sampled',labStatus,fieldStatus,lab,field}};
 }

@@ -37,11 +37,11 @@ export async function observe(raw,{method='GET',localOrigin,limit=256*1024,timeo
   });
 }
 export const permitted=(robots,url)=>!robots || robots.isAllowed(url,UA)!==false;
-export async function handshake(raw) {
-  const u=new URL(raw);const a=await addressFor(raw);const host=u.hostname.replace(/^\[|\]$/g,'');
+export async function handshake(raw,localOrigin=null) {
+  const u=new URL(raw);const a=await addressFor(raw,localOrigin);const host=u.hostname.replace(/^\[|\]$/g,'');
   return new Promise((resolve,reject)=>{
     // Metadata only; never send application data on an untrusted TLS connection.
-    const socket=tls.connect({host:a.address,port:Number(u.port)||443,servername:net.isIP(host)?undefined:host,requestOCSP:true,ALPNProtocols:['h2','http/1.1'],rejectUnauthorized:false});
+    const socket=tls.connect({host:a.address,port:Number(u.port)||443,servername:net.isIP(host)?undefined:host,requestOCSP:true,minVersion:'TLSv1',ALPNProtocols:['h2','http/1.1'],rejectUnauthorized:false});
     let stapled=false;socket.on('OCSPResponse',r=>{stapled=!!r?.length;});
     const timer=setTimeout(()=>socket.destroy(Error('Handshake timed out')),3500); socket.on('error',reject);socket.once('close',()=>clearTimeout(timer));
     socket.once('secureConnect',()=>{try {const cert=socket.getPeerCertificate();resolve({protocol:socket.getProtocol(),alpn:socket.alpnProtocol || null,validTo:cert.valid_to,hostMismatch:!!tls.checkServerIdentity(host,cert),authorizationError:socket.authorizationError || null,stapled});} catch(e){reject(e);}finally{socket.destroy();}});
@@ -55,7 +55,7 @@ export async function siteNetwork(root,robotsText='') {
   if(!owned(root))return {status:'not measured: origin not opted in'};
   const u=new URL(root);const policy=robotsParser(new URL('/robots.txt',root).href,robotsText);
   const out={status:'sampled'};
-  if(u.protocol==='https:')out.tls=await handshake(root).catch(()=>null);
+  if(u.protocol==='https:')out.tls=await handshake(root,u.origin).catch(()=>null);
   const domain=getDomain(u.hostname);
   if(domain && process.env.WEBOPTI_DNS==='1') [out.spf,out.dmarc]=await Promise.all([txt(domain,/^v=spf1(?:\s|$)/i),txt('_dmarc.'+domain,/^v=DMARC1(?:;|$)/i)]);
   const missing=new URL(`/webopti-not-found-${randomUUID()}`,root).href;

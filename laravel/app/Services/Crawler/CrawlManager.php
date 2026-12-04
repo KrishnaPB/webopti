@@ -277,7 +277,8 @@ final class CrawlManager
             return ['pageRow' => $pageRow, 'textSample' => '', 'internalLinks' => $sameHost ? [$res['finalUrl']] : [], 'resourceCount' => 1];
         }
 
-        $isHtml = (bool) preg_match('/text\/html|application\/xhtml/i', $ct);
+        $isHtml = (bool) preg_match('/text\/html|application\/xhtml/i', $ct)
+            || (str_contains($ct, 'text/plain') && preg_match('/^\s*(?:<!doctype html|<html\b)/i', substr($res['body'], 0, 256)));
         if (! $isHtml) {
             return null; // e.g. linked asset — not an auditable page
         }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
@@ -27,7 +27,7 @@ assert(issues.some(i => i.rule_id === 'TECH-002' && pages.find(p => p.id === i.p
 assert(issues.some(i => i.rule_id === 'TECH-032' && /dup[12]\.html$/.test(i.page_url)), 'byte-identical demo pages must trigger exact duplicate detection');
 assert((await api(`scans/${id}/issues/${issues[0].id}`)).issue.recommendation?.fix_title);
 const tmp = await mkdtemp(join(tmpdir(), 'webopti-smoke-'));
-const browser = await puppeteer.launch({executablePath: process.env.CHROME_BIN, headless:true, args:['--no-sandbox','--disable-dev-shm-usage']}); // trusted fixture only
+const browser = await puppeteer.launch({executablePath: process.env.CHROME_BIN, headless:true, args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']}); // trusted fixture only
 try {
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -41,16 +41,27 @@ try {
   await new Promise((ok,fail)=>{run.on('error',fail);run.on('exit',code=>code===0?ok():fail(Error(`worker: ${code}`)));});
   await page.waitForFunction(id=>document.querySelector('#crumbSub').textContent.includes(`scan #${id} · completed`), {timeout:90000}, scanId);
   await page.click('button[data-view="reports"]');
+  const cdp=await browser.target().createCDPSession();
+  await cdp.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:tmp,eventsEnabled:true});
+  async function download(href) {
+    const completed=new Promise((ok,fail)=>{
+      const cleanup=()=>{clearTimeout(timer);cdp.off('Browser.downloadProgress',progress);};
+      const timer=setTimeout(()=>{cleanup();fail(Error('Download timed out'));},20000);
+      const progress=e=>{if(e.state==='completed'){cleanup();ok(join(tmp,e.guid));}else if(e.state==='canceled'){cleanup();fail(Error('Download canceled'));}};
+      cdp.on('Browser.downloadProgress',progress);
+    });
+    await page.click(`a.report-card[href$="${new URL(href).pathname}"]`);return completed;
+  }
   const links = await page.$$eval('#view-reports a.report-card', as=>as.map(a=>a.href)); assert.equal(links.length,4);
   for (const href of links) {
-    assert(href.includes(`/${scanId}/`)); const r=await fetch(href); assert.equal(r.status,200,href);
+    assert(href.includes(`/${scanId}/`));
     if(href.endsWith('.zip')) {
-      const zip=join(tmp,'pack.zip'); await writeFile(zip,Buffer.from(await r.arrayBuffer()));
+      const zip=await download(href);
       await promisify(execFile)('unzip',['-tq',zip]);
-      const {stdout}=await promisify(execFile)('unzip',['-Z1',zip]); for(const f of ['README.md','fixes/','issues.json','sitemap-suggested.xml'])assert(stdout.includes(f),f);
-    } else if (href.endsWith('.csv')) assert.match(await r.text(),/rule_id,severity/);
-    else if (href.endsWith('.json')) assert((await r.json()).issues.length > 0);
-    else assert.match(await r.text(),/WebOpti — Website Optimization Report/);
+      const {stdout}=await promisify(execFile)('unzip',['-Z1',zip]); for(const f of ['README.md','fixes/','issues.json','measurements.json','sitemap-suggested.xml'])assert(stdout.includes(f),f);
+    } else if (href.endsWith('.csv')) assert.match(await readFile(await download(href),'utf8'),/rule_id,severity/);
+    else if (href.endsWith('.json')) {const report=JSON.parse(await readFile(await download(href),'utf8'));assert(report.issues.length>0);assert(report.pages.some(p=>p.measurements?.lab?.lcpMs>0));}
+    else {const tab=await browser.newPage();assert.equal((await tab.goto(href)).status(),200);assert.match(await tab.$eval('h1',el=>el.textContent),/Website Optimization Report/);await tab.close();}
   }
   assert.deepEqual(errors,[]); console.log(`Verified MySQL demo: ${pages.length} pages, ${issues.length} findings; browser rescan #${scanId}, SSE, reports and ZIP.`);
 } finally { await browser.close(); await rm(tmp,{recursive:true,force:true}); }

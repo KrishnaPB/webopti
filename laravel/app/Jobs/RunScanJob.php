@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Services\Crawler\CrawlManager;
 use Illuminate\Bus\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -22,6 +23,12 @@ class RunScanJob implements ShouldQueue
 
     public function __construct(public int $scanId)
     {
+    }
+
+    public function failed(?\Throwable $error): void
+    {
+        DB::table('scans')->where('id', $this->scanId)->whereIn('status', ['queued','crawling','analyzing'])
+            ->update(['status' => 'failed', 'finished_at' => now(), 'error' => mb_substr($error?->getMessage() ?? 'Worker stopped', 0, 2000)]);
     }
 
     public function handle(): void

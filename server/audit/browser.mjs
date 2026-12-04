@@ -13,10 +13,10 @@ export async function layout(html,css,url) {
   $('head').prepend('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">');
   let browser;
   try{
-    const args=['--disable-dev-shm-usage','--disable-background-networking'];
+    const args=['--disable-dev-shm-usage','--disable-background-networking','--disable-gpu'];
     // Only for a known local test fixture in sandbox-less CI. Production keeps Chrome's sandbox.
     if(process.env.WEBOPTI_FIXTURE_BROWSER==='1' && ['localhost','127.0.0.1'].includes(new URL(url).hostname))args.push('--no-sandbox');
-    browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN,headless:true,args,pipe:true,timeout:8000,protocolTimeout:12000,env:{PATH:process.env.PATH,HOME:process.env.HOME,LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH || ''}});
+    browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN,headless:true,args,pipe:true,timeout:25000,protocolTimeout:40000,env:{PATH:process.env.PATH,HOME:process.env.HOME,LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH || ''}});
     const page=await browser.newPage();await page.setViewport({width:375,height:812,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     await page.setRequestInterception(true);page.on('request',r=>r.abort().catch(()=>{}));
     await page.setContent($.html(),{waitUntil:'domcontentloaded',timeout:5000});
@@ -43,5 +43,5 @@ export async function layout(html,css,url) {
     await page.evaluate(axe.source);
     const violations=await page.evaluate(async()=>{const r=await window.axe.run(document,{runOnly:{type:'rule',values:['color-contrast','aria-hidden-focus']}});return r.violations.map(v=>({id:v.id,count:v.nodes.length,selectors:v.nodes.slice(0,3).map(n=>n.target)}));});
     return {status:'measured',source:'Chromium snapshot + axe-core',...metrics,violations};
-  }catch{return {status:'browser unavailable or timed out'};}finally{await browser?.close().catch(()=>{});}
+  }catch(e){const reason=String(e.message).split('\n')[0].slice(0,180);return {status:`browser unavailable: ${reason}`};}finally{await browser?.close().catch(()=>{});}
 }
