@@ -24,11 +24,12 @@ test('catalog has no duplicate rule ids and every rule is well-formed', () => {
     assert.ok(typeof fixType === 'string' && fixType.length > 0, `${id}: fix_type required`);
     assert.ok(implemented === 0 || implemented === 1, `${id}: implemented must be 0/1`);
   }
-  assert.ok(CATALOG.length >= 200, 'catalog should carry the full spec rule set');
+  assert.equal(CATALOG.length,211); assert(CATALOG.every(r=>r[7]===1));
 });
 
 test('every fix_type referenced by the catalog yields a usable recommendation', () => {
   for (const r of CATALOG) {
+    assert(Object.hasOwn(FIX_TEMPLATES,r[6]), `Missing curated action: ${r[0]}`);
     const rec = fixFor(r[0]);
     assert.ok(rec && typeof rec.title === 'string' && rec.title.length > 10, `${r[0]}: unusable recommendation`);
     assert.ok(rec.effort && rec.impact, `${r[0]}: recommendation missing effort/impact`);
