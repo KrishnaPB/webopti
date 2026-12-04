@@ -70,3 +70,8 @@ test('real Chromium + axe on a local snapshot (never page scripts)',{skip:!proce
   const {layout}=await import('../server/audit/browser.mjs');const html='<meta name="viewport" content="width=device-width"><style>body{color:#eee;background:white;font-size:10px}button{width:12px;height:12px;padding:0}</style><button>A</button><button>B</button><input style="font-size:11px"><div style="width:700px">Wide text</div><script>document.body.remove()</script>';
   const r=await layout(html,[],'http://127.0.0.1/');assert.equal(r.status,'measured');assert.equal(r.bodyFontPx,10);assert(r.scrollWidth>=700);assert(r.smallInputs>0);assert(r.smallCrowded>=2);assert(r.violations.some(v=>v.id==='color-contrast'));
 });
+
+test('robots failure defers the crawl; malformed XML is not a valid sitemap', async()=>{
+  await assert.rejects(()=>discover(root,async()=>({status:503})), /deferred/);
+  const d=await discover(root,async u=>u.endsWith('robots.txt')?{status:404}:{status:200,body:Buffer.from('<urlset><url></urlset>')});assert.deepEqual(d.maps,[]);
+});

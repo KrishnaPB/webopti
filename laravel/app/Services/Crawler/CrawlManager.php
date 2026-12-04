@@ -32,6 +32,7 @@ final class CrawlManager
         $cfg = self::parseConfig(is_string($site->crawl_config) ? json_decode($site->crawl_config, true) : (array) $site->crawl_config, $opts['config'] ?? []);
         $budget = (int) min((int) ($opts['maxPages'] ?? $cfg['maxPages'] ?? 500), (int) env('SCAN_MAX_PAGES_HARD', 10000));
 
+        $budget = UrlTools::fullCrawl($site->root_url) ? max(1, $budget) : 1;
         return (int) DB::table('scans')->insertGetId([
             'website_id' => $websiteId,
             'type' => $opts['type'] ?? 'full',
@@ -86,15 +87,17 @@ final class CrawlManager
         $isPrivate = UrlTools::isLoopbackHost($rootHost);
         $includeSubdomains = (bool) ($cfg['includeSubdomains'] ?? false);
         $rootBare = preg_replace('/^www\./', '', $rootHost);
-        $sameSite = function (string $url) use ($rootHost, $includeSubdomains, $rootBare): bool {
+        $rootOrigin = UrlTools::origin($root->url);
+        $full = UrlTools::fullCrawl($root->url);
+        $sameSite = function (string $url) use ($rootOrigin, $includeSubdomains, $rootBare): bool {
             $h = strtolower(parse_url($url, PHP_URL_HOST) ?? '');
             if ($h === '') {
                 return false;
             }
-            if ($h === $rootHost) {
+            if (UrlTools::origin($url) === $rootOrigin) {
                 return true;
             }
-            if ($includeSubdomains && (str_ends_with($h, '.' . $rootBare) || $h === $rootBare)) {
+            if ($includeSubdomains && UrlTools::fullCrawl($url) && (str_ends_with($h, '.' . $rootBare) || $h === $rootBare)) {
                 return true;
             }
             return false;
@@ -102,7 +105,9 @@ final class CrawlManager
 
         // ---------- seeds: robots.txt + sitemaps ----------
         $worker = new AuditWorker();
-        $discovery = $worker->request('discover', ['root' => $root->url]);
+        $discovery = $worker->request('discover', ['root' => $root->url, 'homeOnly' => ! $full]);
+        $delay = max(0, (float) $discovery['crawlDelay']);
+        if ($delay > 30) { throw new \RuntimeException('robots.txt crawl-delay exceeds job budget; crawl deferred.'); }
         $robotsBody = $discovery['robotsText'];
         $robotsStatus = $discovery['robotsStatus'];
         $robotsPolicy = new RobotsPolicy($robotsBody);
@@ -173,6 +178,7 @@ final class CrawlManager
             $batch = array_slice($frontier, $i, min(max(1, $concurrency), $budget - $committed));
             $i += count($batch); // advance by what we actually sliced — frontier grows while we crawl
             foreach ($batch as $item) {
+                if ($delay > 0) { usleep((int) ceil($delay * 1000000)); }
                 try {
                     $res = self::fetchAndPersistPage($scanId, $site, $item, $rootHost, $worker, $robotsBody, $robotsPolicy, $committed < $sampleLimit);
                 } catch (FetchFailure $e) {
@@ -201,7 +207,7 @@ final class CrawlManager
         array_push($siteIssues, ...$extra['findings']);
 
         // ---------- HTTPS enforcement (https sites, non-loopback) ----------
-        if (($root->parts['scheme'] ?? '') === 'https' && ! $isPrivate) {
+        if (($root->parts['scheme'] ?? '') === 'https' && ! $isPrivate && $full) {
             $http = Fetcher::fetch('http://' . ($root->parts['host'] ?? '') . '/', 'HEAD', 0);
             if ($http['status'] === 200) {
                 $addSiteIssue('TECH-042', 'critical', 'HTTP endpoint returns 200 — HTTPS not enforced', null);
@@ -227,7 +233,7 @@ final class CrawlManager
         if (! $committed && $failed) {
             throw new \RuntimeException('No pages could be audited. See the scan worker log.');
         }
-        self::aggregateAndFinalize($scanId, $site->id, $ok, $failed, $bytesTotal, $requestsTotal, $t0, $extra['network']);
+        self::aggregateAndFinalize($scanId, $site->id, $ok, $failed, $bytesTotal, $requestsTotal, $t0, $extra['network'], $full);
     }
 
     /** @return array{pageRow:array<string,mixed>, textSample:string, internalLinks:array<int,string>, resourceCount:int}|null */
@@ -333,7 +339,7 @@ final class CrawlManager
                 return;
             }
             $host = strtolower(parse_url($abs, PHP_URL_HOST) ?? '');
-            $tp = $host !== $siteHost;
+            $tp = UrlTools::origin($abs) !== UrlTools::origin($item['url']);
             if ($tp) {
                 $thirdPartyOrigins[$host] = true;
             }
@@ -414,7 +420,7 @@ final class CrawlManager
             $iconEl = $parser->elements('link[rel~="icon"]')[0] ?? null;
             $iconHref = $iconEl ? $parser->attr($iconEl, 'href') : null;
             $iconUrl = $iconHref ? self::resolveUrl($item['url'], $iconHref) : self::joinUrl($item['url'], '/favicon.ico');
-            if ($iconUrl && parse_url($iconUrl, PHP_URL_HOST) === $siteHost && $robotsPolicy->allows($iconUrl)) {
+            if ($iconUrl && UrlTools::origin($iconUrl) === UrlTools::origin($item['url']) && $robotsPolicy->allows($iconUrl)) {
                 $faviconStatus = Fetcher::fetch($iconUrl, 'HEAD', 3, $robotsPolicy)['status'];
             }
         }
@@ -443,7 +449,7 @@ final class CrawlManager
             'compression' => $res['compression'],
             'cache_control' => $res['headers']['cache-control'] ?? null,
             'security_headers' => json_encode($secHeaders),
-            'set_cookie' => mb_substr(implode("\n", $res['setCookies']), 0, 4000),
+            'set_cookie' => mb_substr(implode("\n", array_map(fn ($c) => preg_replace('/^[^;]*/', '[cookie value redacted]', $c), $res['setCookies'])), 0, 4000),
             'content_sha256' => hash('sha256', $text),
             'indexability' => $idx,
             'fetched_at' => Carbon::now('UTC'),
@@ -533,7 +539,7 @@ final class CrawlManager
         ]);
     }
 
-    private static function aggregateAndFinalize(int $scanId, int $websiteId, int $ok, int $failed, int $bytesTotal, int $requestsTotal, float $t0, array $network): void
+    private static function aggregateAndFinalize(int $scanId, int $websiteId, int $ok, int $failed, int $bytesTotal, int $requestsTotal, float $t0, array $network, bool $full): void
     {
         $all = DB::table('issues')->where('scan_id', $scanId)->get();
         $byPage = [];
@@ -585,6 +591,7 @@ final class CrawlManager
             'grade' => $grade,
             'pages_count' => count($pageRows),
             'summary_json' => json_encode([
+                'scope' => $full ? 'Full crawl' : 'Limited public snapshot',
                 'siteObservations' => $network,
                 'sevCount' => $sevCount,
                 'topFixes' => $topFixes,

@@ -56,6 +56,18 @@ final class UrlTools
         return strtolower(preg_replace('/\s+/u', ' ', trim((string) $text)) ?? '');
     }
 
+    public static function origin(string $url): string
+    {
+        $p = parse_url($url); $scheme = strtolower($p['scheme'] ?? ''); $port = $p['port'] ?? null;
+        return $scheme . '://' . strtolower($p['host'] ?? '') . ($port && $port !== ($scheme === 'https' ? 443 : 80) ? ":{$port}" : '');
+    }
+
+    public static function fullCrawl(string $url): bool
+    {
+        return in_array(self::origin($url), array_map('trim', explode(',', (string) env('WEBOPTI_AUDIT_ORIGINS', ''))), true)
+            || (env('WEBOPTI_ALLOW_PRIVATE') === '1' && in_array(parse_url($url, PHP_URL_HOST), ['localhost','127.0.0.1','[::1]'], true));
+    }
+
     public static function isLoopbackHost(string $host): bool
     {
         return (bool) preg_match('/^(localhost|127\.|0\.0\.0\.0|\[?::1\]?|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i', $host);

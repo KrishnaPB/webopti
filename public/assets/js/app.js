@@ -71,7 +71,7 @@ async function loadScan() {
   await loadIssues();
 
   // crumb + nav
-  $('#crumbSub').textContent = `scan #${scan.id} · ${scan.status}${scan.pages_count != null ? ` · ${scan.pages_count} pages` : ''}`;
+  $('#crumbSub').textContent = `scan #${scan.id} · ${scan.status}${scan.pages_count != null ? ` · ${scan.pages_count} pages` : ''}${state.summary?.scope ? ` · ${state.summary.scope}` : ''}`;
   $('#navPages').textContent = state.pages.length;
   $('#navIssues').textContent = Object.values(issue_counts || {}).reduce((a, b) => a + b, 0) || '0';
 

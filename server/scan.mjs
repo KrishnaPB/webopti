@@ -15,6 +15,7 @@ const PRIVATE = /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-
 const SKIP_EXT = /\.(pdf|zip|rar|7z|gz|tar|docx?|xlsx?|pptx?|jpe?g|png|gif|webp|avif|svg|ico|css|js|mjs|map|woff2?|ttf|otf|eot|mp[34]|wav|avi|mov|mkv|webm|json|xml|rss|csv|txt|md)$/i;
 // gap-fill imports (cheerio load)
 import robotsParser from 'robots-parser';
+import { fullCrawl, owned } from './audit/common.mjs';
 import { discover } from './audit/discovery.mjs';
 import { auditPage } from './audit/page.mjs';
 import { auditSite } from './audit/site.mjs';
@@ -46,7 +47,7 @@ export async function startScan(websiteId, opts = {}) {
   if (!sites.length) throw new Error('website not found');
   const site = sites[0];
   const cfg = { ...parseSiteConfig(site), ...(opts.config || {}) };
-  const budget = Math.min(Number(opts.maxPages || cfg.maxPages || 500), Number(process.env.SCAN_MAX_PAGES_HARD || 10000));
+  const budget = fullCrawl(site.root_url) ? Math.max(1, Math.min(Number(opts.maxPages || cfg.maxPages || 500), Number(process.env.SCAN_MAX_PAGES_HARD || 10000))) : 1;
   const maxDepth = Number(cfg.maxDepth ?? 10);
   const ins = await run('INSERT INTO scans (website_id, type, trigger_type, status, budget_pages, started_at) VALUES (?,?,?,?,?,?)',
     [websiteId, opts.type || 'full', opts.trigger || 'manual', 'queued', budget, nowIso()]);
@@ -67,10 +68,12 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
 
   const root = new URL(site.root_url);
   const isPrivateHost = PRIVATE.test(root.hostname);
-  const sameSite = (u) => { try { const t = new URL(u); if (t.hostname === root.hostname) return true; if (cfg.includeSubdomains && t.hostname.endsWith('.' + root.hostname.replace(/^www\./, ''))) return true; return false; } catch { return false; } };
+  const sameSite = (u) => { try { const t = new URL(u); if (t.origin === root.origin) return true; if (cfg.includeSubdomains && owned(t.href) && t.hostname.endsWith('.' + root.hostname.replace(/^www\./, ''))) return true; return false; } catch { return false; } };
 
   // ---------- seeds: robots.txt + sitemaps ----------
-  const discovery = await discover(root.href);
+  const full = fullCrawl(root.href);
+  const discovery = await discover(root.href, undefined, {homeOnly:!full});
+  if (discovery.crawlDelay>30) throw Error('robots.txt crawl-delay exceeds job budget; crawl deferred');
   const sitemapUrls = discovery.urls, robotsInfo = {body:discovery.robotsText, status:discovery.robotsStatus};
   const robots = robotsParser(new URL('/robots.txt', root).href, robotsInfo.body);
   const blocked = [], facts = [];
@@ -105,7 +108,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
   const pages = [];         // rows array (after inserts)
   const pageTexts = [];
   let committed = 0, ok = 0, failed = 0, bytesTotal = 0, requestsTotal = 0;
-  const CONCURRENCY = Number(cfg.concurrency || 4);
+  const CONCURRENCY = discovery.crawlDelay ? 1 : Math.min(8, Math.max(1,Number(cfg.concurrency)||4));
 
   // NB: frontier grows while we crawl — advance the cursor by what we actually
   // sliced (not by CONCURRENCY) or newly enqueued pages get skipped wholesale.
@@ -113,6 +116,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
   while (i < frontier.length && committed < budget) {
     const batch = frontier.slice(i, i + Math.min(Math.max(1,CONCURRENCY), budget - committed));
     i += batch.length;
+    if(discovery.crawlDelay)await new Promise(ok=>setTimeout(ok,1000*discovery.crawlDelay));
     const results = await Promise.all(batch.map((item, idx) => fetchPageJob(scanId, site, item, robots, robotsInfo.body, committed+idx < sampleLimit).catch(e => ({ item, error: e }))));
     for (const res of results) {
       if (res.skipped) { continue; }
@@ -134,7 +138,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
   siteIssues.push(...extra.findings);
 
   // ---------- HTTPS enforcement check (https sites, non-loopback) ----------
-  if (root.protocol === 'https:' && !isPrivateHost) {
+  if (root.protocol === 'https:' && !isPrivateHost && full) {
     try { const r = await fetchWithRedirects('http://' + root.host + '/', { method: 'HEAD', maxHops: 0 }); if (r.status === 200) { addSiteIssue('TECH-042', 'critical', 'HTTP endpoint returns 200 — HTTPS not enforced', {}); addSiteIssue('SEC-001', 'critical', 'HTTP served without redirect', {}); } } catch {}
   }
 
@@ -184,7 +188,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
     [ok, failed, bytesTotal, requestsTotal,
      avgCat.performance, avgCat.technical, avgCat.onpage, avgCat.security, avgCat.accessibility, avgCat.best_practices, avgCat.content, avgCat.mobile,
      compositeAvg, grade, pageRows.length,
-     JSON.stringify({ siteObservations:extra.network, sevCount, topFixes, avgCat, pct10: pct(0.1), pct50: pct(0.5), pct90: pct(0.9), pct90plus: pct90, durationMs: Date.now() - t0 }),
+     JSON.stringify({ scope:full?'Full crawl':'Limited public snapshot', siteObservations:extra.network, sevCount, topFixes, avgCat, pct10: pct(0.1), pct50: pct(0.5), pct90: pct(0.9), pct90plus: pct90, durationMs: Date.now() - t0 }),
      nowIso(), scanId]);
   await run('DELETE FROM scan_summaries WHERE scan_id = ?', [scanId]);
   await run('INSERT INTO scan_summaries (scan_id, website_id, p10_score, p50_score, p90_score, pct_pages_90plus, issues_by_severity, category_scores, top_fixes) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -282,7 +286,7 @@ async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget
   const addResource = (u, type, renderBlocking = false) => {
     let abs; try { abs = new URL(u, item.url); } catch { return; }
     if (!/^https?:$/.test(abs.protocol)) return;
-    const tp = abs.hostname !== new URL(site.root_url).hostname;
+    const tp = abs.origin !== new URL(site.root_url).origin;
     if (tp) thirdPartyOrigins.add(abs.hostname);
     resources.push({ url: abs.toString(), type, isThirdParty: tp ? 1 : 0, isRenderBlocking: renderBlocking ? 1 : 0 });
   };
@@ -323,7 +327,7 @@ async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget
     [scanId, site.id, item.url, item.hash, url.pathname, item.depth, item.via, item.parentUrl, res.status, ct.slice(0, 120), res.finalUrl, JSON.stringify(res.redirectChain || []),
      res.timings.totalMs, res.timings.dnsMs, res.timings.tcpMs, res.timings.tlsMs, res.timings.ttfbMs, res.rawBytes,
      title && title.slice(0, 500), metaDescription && metaDescription.slice(0, 1000), h1 && h1.slice(0, 500), words, canonical, metaRobots, lang, hasViewport ? 1 : 0,
-     res.compression, res.headers['cache-control'] || null, JSON.stringify(secHeaders), (res.setCookies || []).join('\n').slice(0, 4000), sha256(text), idx, nowIso()]);
+     res.compression, res.headers['cache-control'] || null, JSON.stringify(secHeaders), (res.setCookies || []).map(c=>c.replace(/^[^;]*/, '[cookie value redacted]')).join('\n').slice(0, 4000), sha256(text), idx, nowIso()]);
   const pageId = pageIns.lastInsertRowid;
   await run('INSERT INTO page_contents (page_id, text_content) VALUES (?,?)', [pageId, text.slice(0, 200000)]);
   for (const l of linkRows) await run('INSERT INTO links (scan_id, from_page_id, to_url, to_url_hash, anchor_text, rel, is_nofollow) VALUES (?,?,?,?,?,?,?)', [scanId, pageId, l.to, l.hash, l.anchor, l.rel || null, l.isNofollow]);

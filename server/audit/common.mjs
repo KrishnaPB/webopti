@@ -21,3 +21,8 @@ export const sampled = (...values) => [...new Set(values.flat().filter(Boolean))
 
 // Never download secrets. Only report a link that was already present in the HTML.
 export const sensitivePath = p => /(?:^|\/)(?:\.git(?:\/|$)|\.env(?:\.|\/|$))/i.test(p);
+
+export function fullCrawl(raw) {
+  const u=new URL(raw);
+  return owned(raw) || (['127.0.0.1','[::1]','localhost'].includes(u.hostname) && (process.env.WEBOPTI_ALLOW_PRIVATE==='1' || (u.origin===(process.env.WEBOPTI_ORIGIN || `http://127.0.0.1:${process.env.PORT || 8080}`) && u.pathname==='/demo-site/')));
+}
