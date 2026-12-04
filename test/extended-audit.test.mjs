@@ -188,6 +188,12 @@ test('browser and provider predicates, inclusive good thresholds and missing evi
     'A11Y-002 A11Y-012 A11Y-013 A11Y-018 A11Y-019 MOBILE-002 MOBILE-003 MOBILE-004 MOBILE-005 MOBILE-006 MOBILE-007 MOBILE-010 MOBILE-011 PERF-001 PERF-005 PERF-010 BP-003 BP-015',
   );
   assert.equal(bad.findings.find((f) => f.ruleId === 'PERF-001').severity, 'critical');
+  assert.match(bad.findings.find((f) => f.ruleId === 'PERF-001').title, /Lighthouse lab: LCP 4200 ms/);
+  const mid = await auditPage(base, {
+    ...none,
+    providers: () => ({ lab: { lcpMs: 3000, source: 'Lighthouse fixture', device: 'mobile' } }),
+  });
+  assert.equal(mid.findings.find((f) => f.ruleId === 'PERF-001').severity, 'warning');
   const good = await auditPage(base, {
     ...none,
     providers: () => ({

@@ -88,6 +88,13 @@ async function loadScan() {
     a.removeAttribute('aria-disabled');
   });
 
+  const base = window.location.origin + '/api/v1';
+  $('#scanApiExamples').textContent = `curl -fsS '${base}/scans/${scan.id}' | jq '.scan.score_composite'
+
+curl -X POST '${base}/sites/${state.siteId}/scans' -H 'Content-Type: application/json' -d '{"maxPages": 500}'
+
+# Use the scanId returned by POST to follow that new scan.
+curl -N "${base}/scans/$SCAN_ID/events"`;
   renderKpis(scan, issue_counts);
   renderCategoryBars(scan);
   renderDonut(issue_counts);

@@ -357,12 +357,14 @@ export async function auditPage(input, deps = {}) {
     add('MOBILE-010', 'smallInputs', browser.smallInputs);
   }
   const { lab, field, labStatus, fieldStatus } = await (deps.providers || providers)(url, withinBudget);
-  const labSeverity = {
-    lcpMs: [4000, 'critical'],
-    cls: [0.25, 'critical'],
-    tbtMs: [600, 'critical'],
-    fcpMs: [3000, 'critical'],
-    speedIndexMs: [5800, 'warning'],
+  // These IDs have static risk checks too. A measured finding gets its own
+  // metric, source and severity, not the fallback's heuristic title.
+  const labTiming = {
+    lcpMs: ['LCP', 4000, 'warning', 'critical'],
+    cls: ['CLS', 0.25, 'warning', 'critical'],
+    tbtMs: ['TBT', 600, 'warning', 'critical'],
+    fcpMs: ['FCP', 3000, 'warning', 'critical'],
+    speedIndexMs: ['Speed Index', 5800, 'notice', 'warning'],
   };
   if (lab) {
     for (const [id, key, threshold, below] of [
@@ -385,8 +387,14 @@ export async function auditPage(input, deps = {}) {
       measuredRules.push(id);
       if (below ? lab[key] < threshold : lab[key] > threshold) {
         push(id, { [key]: lab[key], threshold, device: lab.device }, lab.source);
-        if (labSeverity[key] && lab[key] > labSeverity[key][0])
-          findings.at(-1).severity = labSeverity[key][1];
+        if (labTiming[key]) {
+          const [metric, cut, moderate, poor] = labTiming[key];
+          const unit = key === 'cls' ? '' : ' ms';
+          const actual = Number(lab[key].toFixed(key === 'cls' ? 3 : 1));
+          const f = findings.at(-1);
+          f.title = `Mobile Lighthouse lab: ${metric} ${actual}${unit} exceeds ${threshold}${unit}`;
+          f.severity = lab[key] > cut ? poor : moderate;
+        }
       }
     }
   }

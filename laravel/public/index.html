@@ -186,13 +186,7 @@
 
       <div class="card" style="margin-top:1rem">
         <h3>Public API (v1)</h3>
-        <div class="cmd-block">curl http://localhost:8080/api/v1/scans/1 \
-  | jq '.scan.score_composite'
-
-curl -X POST http://localhost:8080/api/v1/sites/1/scans \
-  -H 'Content-Type: application/json' -d '{"maxPages": 500}'
-
-curl -N http://localhost:8080/api/v1/scans/1/events   # SSE live progress</div>
+        <div class="cmd-block" id="scanApiExamples">Select a scan to see API examples.</div>
         <div class="card-sub">Full spec in docs/webopti-comprehensive-prompt.md (§10). OpenAPI contract is the target interface; these editions implement a compatible subset.</div>
       </div>
     </section>
