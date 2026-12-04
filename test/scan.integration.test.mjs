@@ -14,7 +14,7 @@ const FIXTURE = {
 <meta name="description" content="Fixture Co builds reliable widget maintenance contracts for industrial fleets across Karnataka.">
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body><h1>Fixture Co Widgets</h1><p>${LONG_TEXT}</p>
-<a href="/about">About</a> <a href="/gone">Broken link</a></body></html>`,
+<a href="/about">About</a> <a href="/gone">Broken link</a> <a href="/offlimits">Disallowed</a></body></html>`,
   '/about': `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>About - Fixture Co</title>
 <meta name="description" content="About the Fixture Co maintenance team, our service level agreements and our spare-parts pipeline.">
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
@@ -22,9 +22,11 @@ const FIXTURE = {
   '/gone': `<!doctype html><html><head><title>404</title></head><body>missing</body></html>`,
 };
 
-function serve() {
+function serve(hits) {
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
+    hits.add(u.pathname);
+    if (u.pathname === '/robots.txt') { res.writeHead(200, {'Content-Type':'text/plain'}); res.end('User-agent: WebOptiBot\nDisallow: /offlimits'); return; }
     if (u.pathname === '/gone') { res.writeHead(404, { 'Content-Type': 'text/html' }); res.end(FIXTURE['/gone']); return; }
     const body = FIXTURE[u.pathname];
     if (body) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(body); }
@@ -38,7 +40,8 @@ test('full crawl of fixture site completes and attributes issues to pages', { ti
   const { startScan, subscribeScan } = await import('../server/scan.mjs');
   await initSchema();
 
-  const srv = await serve();
+  const hits = new Set();
+  const srv = await serve(hits);
   const { port } = srv.address();
   const root = `http://127.0.0.1:${port}/`;
 
@@ -71,6 +74,8 @@ test('full crawl of fixture site completes and attributes issues to pages', { ti
   assert.equal(gone.http_status, 404);
 
   const issues = await query('SELECT * FROM issues WHERE scan_id = ?', [scanId]);
+  assert.ok(!hits.has('/offlimits'));
+  assert.ok(issues.some(i=>i.rule_id==='TECH-015'));
   assert.ok(issues.length > 0, 'expected findings');
   const tech002 = issues.filter(i => i.rule_id === 'TECH-002');
   assert.ok(tech002.length >= 1, '404 page must produce TECH-002');

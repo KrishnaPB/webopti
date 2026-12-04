@@ -1,6 +1,6 @@
 # WebOpti — Website Optimization Platform
 
-WebOpti crawls **every page** of a website, audits it against a 211-rule catalog
+WebOpti crawls the reachable pages of an authorized website within its configured budget, audits it against a 211-rule catalog
 (performance, technical SEO, on-page SEO, security, accessibility, best
 practices, content, mobile), scores each page and the site, and ships a
 prioritized, apply-ready **Optimization Pack** — fix snippets for Nginx /
@@ -39,9 +39,9 @@ Environment flags:
 ## What it does
 
 - **Site-wide crawl** — robots.txt + XML sitemap seeds, breadth-first from the
-  homepage, same-host (or `+subdomains` via `crawl_config`), fragment/tracking-param
+  homepage, same-origin (start a separate scan for each authorized subdomain), fragment/tracking-param
   normalization, `/index.html` collapsing, redirect-loop detection, configurable
-  `maxPages`, `maxDepth`, `concurrency`, `respectRobots`. Redirects are recorded
+  `maxPages` and `maxDepth`. Robots exclusions are always honored. Redirects are recorded
   as 301/302 rows, never double-counted as content pages.
 - **Every page analyzed** — status, TTFB (DNS/TCP/TLS split), transfer weight,
   compression, word count, DOM size, title/meta/OG/canonical/hreflang, headings,
@@ -67,7 +67,7 @@ Environment flags:
 ## Repo layout
 
 ```
-server/            zero-dependency Node 22 HTTP app (API + SSE + static)
+server/            Node 22 HTTP app (API + SSE + static)
   analyse/         catalog.mjs (211 rules), rules-page.mjs, rules-site.mjs, fixes.mjs, fetch.mjs
   scan.mjs         crawl → audit → persist orchestrator (EventSource bus)
   report.mjs       printable report + store-mode ZIP builder (Optimization Pack)

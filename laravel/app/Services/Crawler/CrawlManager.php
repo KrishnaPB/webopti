@@ -85,23 +85,10 @@ final class CrawlManager
         $root->parts = parse_url($site->root_url);
         $rootHost = strtolower($root->parts['host'] ?? '');
         $isPrivate = UrlTools::isLoopbackHost($rootHost);
-        $includeSubdomains = (bool) ($cfg['includeSubdomains'] ?? false);
-        $rootBare = preg_replace('/^www\./', '', $rootHost);
         $rootOrigin = UrlTools::origin($root->url);
         $full = UrlTools::fullCrawl($root->url);
-        $sameSite = function (string $url) use ($rootOrigin, $includeSubdomains, $rootBare): bool {
-            $h = strtolower(parse_url($url, PHP_URL_HOST) ?? '');
-            if ($h === '') {
-                return false;
-            }
-            if (UrlTools::origin($url) === $rootOrigin) {
-                return true;
-            }
-            if ($includeSubdomains && UrlTools::fullCrawl($url) && (str_ends_with($h, '.' . $rootBare) || $h === $rootBare)) {
-                return true;
-            }
-            return false;
-        };
+        // Each origin needs its own authorization, robots policy and request budget.
+        $sameSite = fn (string $url): bool => UrlTools::origin($url) === $rootOrigin;
 
         // ---------- seeds: robots.txt + sitemaps ----------
         $worker = new AuditWorker();
@@ -187,7 +174,7 @@ final class CrawlManager
             foreach ($batch as $item) {
                 if ($delay > 0) { usleep((int) ceil($delay * 1000000)); }
                 try {
-                    $res = self::fetchAndPersistPage($scanId, $site, $item, $rootHost, $worker, $robotsBody, $robotsPolicy, $committed < $sampleLimit);
+                    $res = self::fetchAndPersistPage($scanId, $site, $item, $rootHost, $worker, $robotsBody, $robotsPolicy, $full && ! $delay && $committed < $sampleLimit);
                 } catch (FetchFailure $e) {
                     logger()->warning('Page fetch failed', ['scan_id' => $scanId, 'reason' => $e->getMessage()]);
                     $failed++;
@@ -237,8 +224,8 @@ final class CrawlManager
             self::insertIssue($scanId, $site->id, $si['pageId'], $si);
         }
 
-        if (! $committed && $failed) {
-            throw new \RuntimeException('No pages could be audited. See the scan worker log.');
+        if (! $committed) {
+            throw new \RuntimeException($failed ? 'No pages could be audited. See the scan worker log.' : 'No auditable pages within scope and robots policy.');
         }
         self::aggregateAndFinalize($scanId, $site->id, $ok, $failed, $bytesTotal, $requestsTotal, $t0, $extra['network'], $full);
     }
@@ -398,7 +385,7 @@ final class CrawlManager
         $firstImgBytes = 0;
         $sampled = 0;
         foreach ($resources as $index => $r) {
-            if (! $robotsPolicy->allows($r['url'])) { continue; }
+            if (! $withinBudget || ! $robotsPolicy->allows($r['url'])) { continue; }
             if ($r['type'] !== 'image' || $r['is_third_party'] || $sampled >= 15) {
                 continue;
             }
@@ -423,8 +410,8 @@ final class CrawlManager
         }
 
         // ---------- favicon probe (seed page only) ----------
-        $faviconStatus = 200;
-        if ((int) $item['depth'] === 0) {
+        $faviconStatus = null;
+        if ($withinBudget && (int) $item['depth'] === 0) {
             $iconEl = $parser->elements('link[rel~="icon"]')[0] ?? null;
             $iconHref = $iconEl ? $parser->attr($iconEl, 'href') : null;
             $iconUrl = $iconHref ? self::resolveUrl($item['url'], $iconHref) : self::joinUrl($item['url'], '/favicon.ico');
@@ -434,7 +421,9 @@ final class CrawlManager
         }
 
         // ---------- persist page ----------
-        $idx = (($metaRobots && preg_match('/noindex|none/i', (string) $metaRobots)) ? 'noindex' : 'indexable');
+        $robotsDirectives = $metaRobots . ' ' . ($res['headers']['x-robots-tag'] ?? '');
+        $idx = $res['status'] !== 200 || preg_match('/\bnoindex\b|\bnone\b/i', $robotsDirectives) ? 'noindex'
+            : ($canonical && UrlTools::normalize($canonical)['hash'] !== $item['hash'] ? 'canonicalized' : 'indexable');
         $path = parse_url($item['url'], PHP_URL_PATH) ?: '/';
         $pageId = (int) DB::table('pages')->insertGetId([
             'scan_id' => $scanId, 'website_id' => $site->id,

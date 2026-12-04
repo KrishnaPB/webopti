@@ -615,20 +615,6 @@ final class PageAuditor
         }
 
         // ---------- best practices ----------
-        preg_match_all('/\son(click|error|load|submit|mouseover)=/i', $html, $ihm);
-        $inlineHandlers = count($ihm[0]);
-        if ($inlineHandlers > 5) {
-            $F('BP-003', 'notice', "{$inlineHandlers} inline event handlers (maintainability)", ['count' => $inlineHandlers]);
-        }
-        $blankNoopener = 0;
-        foreach ($parser->elements('a[target=_blank]') as $el) {
-            if (! str_contains((string) ($parser->attr($el, 'rel') ?? ''), 'noopener')) {
-                $blankNoopener++;
-            }
-        }
-        if ($blankNoopener) {
-            $F('BP-004', 'notice', "{$blankNoopener} target=_blank without rel=noopener", ['count' => $blankNoopener]);
-        }
         foreach ($parser->elements('iframe') as $el) {
             if ($parser->attr($el, 'title') === null) {
                 $F('BP-013', 'warning', 'iframe without title attribute');
@@ -645,16 +631,6 @@ final class PageAuditor
             $F('BP-009', 'warning', "{$mismatched} mismatched tag(s) detected by parser", ['count' => $mismatched]);
         }
 
-        // ---------- caching headers ----------
-        $cc = $h['cache-control'] ?? '';
-        if ($cc && preg_match('/no-store|no-cache/i', $cc)) {
-            $F('PERF-029', 'warning', 'Cache-Control disables caching for HTML/assets', ['actual' => $cc]);
-        }
-        if (! $cc && $ctx['status'] === 200) {
-            $F('PERF-013', 'warning', 'No Cache-Control header');
-        }
-
-        // ---------- plain-HTTP enforcement ----------
         if ($scheme === 'http' && $ctx['status'] === 200 && ! UrlTools::isLoopbackHost($host)) {
             $F('TECH-042', 'critical', 'Site serves content over HTTP without redirect to HTTPS');
             // SEC-001 intentionally not repeated here — the security block above emitted it already.

@@ -165,8 +165,8 @@ class ScanController extends Controller
     public function updateIssue(Request $request, int $scanId, int $issueId): JsonResponse
     {
         $data = $request->validate(['status' => ['required', 'string', 'in:open,in_progress,ignored,wontfix,fixed']]);
-        $updated = DB::table('issues')->where('id', $issueId)->where('scan_id', $scanId)->update(['status' => $data['status']]);
-        if (! $updated) {
+        $query = DB::table('issues')->where('id', $issueId)->where('scan_id', $scanId);
+        if (! $query->update(['status' => $data['status']]) && ! $query->exists()) {
             return response()->json(['error' => 'issue not found'], 404);
         }
         return response()->json(['ok' => true]);

@@ -181,9 +181,9 @@ export function buildReportHtml({ site, scan, issues, pages, summary, recsByIssu
 .stat b{display:block;font-size:1.5rem}
 table{border-collapse:collapse;width:100%;font-size:.8rem}th,td{border-bottom:1px solid #e7e5e4;padding:.4rem .5rem;text-align:left}
 .sev-critical td:first-child{color:#dc2626;font-weight:700}.sev-warning td:first-child{color:#d97706;font-weight:700}.sev-notice td:first-child{color:#0284c7}
-@media print{.noprint{display:none}}</style></head>
+@media print{.noprint{display:none}}</style><script defer src="/assets/js/report.js"></script></head>
 <body><div class="wrap">
-<p class="noprint"><button onclick="window.print()">🖨️ Print / Save as PDF</button></p>
+<p class="noprint"><button data-print-report>🖨️ Print / Save as PDF</button></p>
 <h1>WebOpti Site Report — ${esc(site.name)}</h1>
 <p>${esc(site.root_url)} · Scan #${scan.id} · ${new Date(scan.finished_at || Date.now()).toUTCString()}</p>
 <div class="card grid">

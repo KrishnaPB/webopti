@@ -2,7 +2,7 @@
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? '');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 
 const state = {
   siteId: null, scanId: null, scan: null, summary: null,
@@ -15,7 +15,7 @@ const fmtBytes = (b) => b == null ? '—' : b >= 1048576 ? (b / 1048576).toFixed
 const fmtMs = (ms) => ms == null ? '—' : ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : Math.round(ms) + ' ms';
 const scoreClass = (s) => s == null ? '' : s < 70 ? 'score-bad' : s < 90 ? 'score-mid' : 'score-good';
 const statusClass = (s) => s >= 500 ? 's5' : s >= 400 ? 's4' : s >= 300 ? 's3' : 's2';
-const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return esc(u); } };
+const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return String(u ?? ''); } };
 
 function toast(msg, isErr = false) {
   const el = document.createElement('div');
@@ -82,9 +82,10 @@ async function loadScan() {
   $('#navPages').textContent = state.pages.length;
   $('#navIssues').textContent = Object.values(issue_counts || {}).reduce((a, b) => a + Number(b), 0) || '0';
 
-  // re-point report links at this scan
-  $$('#view-reports a[href*="/scans/"], #view-reports a[href*="/scan/"]').forEach(a => {
-    a.href = a.getAttribute('href').replace(/\/scans\/\d+/, `/scans/${state.scanId}`).replace(/\/scan\/\d+/, `/scan/${state.scanId}`);
+  // No stale scan-1 downloads before hydration, including when the database is empty.
+  $$('#view-reports [data-report-path]').forEach(a => {
+    a.href = a.dataset.reportPath.replace('{id}', String(scan.id));
+    a.removeAttribute('aria-disabled');
   });
 
   renderKpis(scan, issue_counts);
@@ -114,7 +115,7 @@ function animateNumber(el, target, suffix = '') {
   const from = 0;
   function frame(t) {
     const p = Math.min(1, (t - t0) / dur), ease = 1 - Math.pow(2, -8 * p);
-    el.textContent = Math.round(from + (target - from) * ease) + suffix;
+    el.textContent = (p === 1 ? target : Math.round(from + (target - from) * ease)) + suffix;
     if (p < 1) requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -138,12 +139,12 @@ function renderCategoryBars(scan) {
   const cats = [['performance', 'Performance'], ['technical', 'Technical SEO'], ['onpage', 'On-page SEO'], ['security', 'Security'], ['accessibility', 'Accessibility'], ['best_practices', 'Best practices'], ['content', 'Content'], ['mobile', 'Mobile']];
   const host = $('#categoryBars'); host.textContent = '';
   for (const [key, label] of cats) {
-    const v = scan['score_' + key] ?? 0;
+    const v = scan['score_' + key];
     const row = document.createElement('div'); row.className = 'cat-row';
     const name = document.createElement('div'); name.className = 'cat-name'; name.textContent = label;
     const bar = document.createElement('div'); bar.className = 'cat-bar';
     const fill = document.createElement('div'); fill.className = 'cat-fill' + (v < 60 ? ' bad' : v < 80 ? ' warn' : '');
-    const val = document.createElement('div'); val.className = 'cat-val'; val.textContent = v;
+    const val = document.createElement('div'); val.className = 'cat-val'; val.textContent = v ?? '—';
     bar.appendChild(fill); row.append(name, bar, val); host.appendChild(row);
     requestAnimationFrame(() => { fill.style.width = v + '%'; });
   }
@@ -251,7 +252,7 @@ async function openDrawer(p) {
   const m = p.measurements;
   if (m) {
     rows.push(['Layout / axe', m.browser], ['Asset sampling', m.resources], ['Mobile Lighthouse lab', m.labStatus], ['Mobile CrUX field (p75)', m.fieldStatus]);
-    if (m.lab) rows.push(['Lab LCP / FCP / Speed Index', [m.lab.lcpMs,m.lab.fcpMs,m.lab.speedIndexMs].map(fmtMs).join(' / ')], ['Lab CLS', m.lab.cls ?? '—'], ['Lab TBT (not INP)', fmtMs(m.lab.tbtMs)]);
+    if (m.lab) rows.push(['Lab source / captured', [m.lab.source,m.lab.device,m.lab.capturedAt].filter(Boolean).join(' · ')], ['Lab LCP / FCP / Speed Index', [m.lab.lcpMs,m.lab.fcpMs,m.lab.speedIndexMs].map(fmtMs).join(' / ')], ['Lab CLS', m.lab.cls ?? '—'], ['Lab TBT (not INP)', fmtMs(m.lab.tbtMs)]);
     if (m.field) rows.push(['Field LCP / INP', [m.field.lcpMs,m.field.inpMs].map(fmtMs).join(' / ')], ['Field CLS', m.field.cls ?? '—']);
   } else rows.push(['Extended measurements', 'Not recorded']);
   for (const [k, v] of rows) { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); }

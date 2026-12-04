@@ -178,10 +178,10 @@
     <!-- ════════ REPORTS VIEW ════════ -->
     <section class="view" id="view-reports" aria-label="Reports">
       <div class="grid report-grid">
-        <a class="card report-card" href="/scan/1/report" target="_blank" rel="noopener"><div class="rc-icon">📄</div><b>Printable HTML Report</b><span>Full executive + technical report. Use browser Print → Save as PDF.</span></a>
-        <a class="card report-card" href="/api/v1/scans/1/report.csv" download><div class="rc-icon">📊</div><b>Issues CSV</b><span>Every finding with rule id, severity, category, page and status — for spreadsheets.</span></a>
-        <a class="card report-card" href="/api/v1/scans/1/report.json" download><div class="rc-icon">🔗</div><b>Machine JSON</b><span>Raw structured export for CI pipelines, dashboards and diffing.</span></a>
-        <a class="card report-card" href="/api/v1/scans/1/optimization-pack.zip" download style="border-color: rgba(163,230,53,.4)"><div class="rc-icon">🧰</div><b>Optimization Pack (.zip)</b><span><b style="color:#a3e635">The flagship deliverable.</b> Prioritized fixes README, per-rule fix files with copy-paste snippets (Nginx / Apache / Laravel / HTML / shell), suggested sitemap.xml, robots.txt, <code>_headers</code>, security config.</span></a>
+        <a class="card report-card" data-report-path="/scan/{id}/report" aria-disabled="true" target="_blank" rel="noopener"><div class="rc-icon">📄</div><b>Printable HTML Report</b><span>Full executive + technical report. Use browser Print → Save as PDF.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/report.csv" aria-disabled="true" download><div class="rc-icon">📊</div><b>Issues CSV</b><span>Every finding with rule id, severity, category, page and status — for spreadsheets.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/report.json" aria-disabled="true" download><div class="rc-icon">🔗</div><b>Machine JSON</b><span>Raw structured export for CI pipelines, dashboards and diffing.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/optimization-pack.zip" aria-disabled="true" download style="border-color: rgba(163,230,53,.4)"><div class="rc-icon">🧰</div><b>Optimization Pack (.zip)</b><span><b style="color:#a3e635">The flagship deliverable.</b> Prioritized fixes README, per-rule fix files with copy-paste snippets (Nginx / Apache / Laravel / HTML / shell), suggested sitemap.xml, robots.txt, <code>_headers</code>, security config.</span></a>
       </div>
 
       <div class="card" style="margin-top:1rem">
@@ -215,7 +215,7 @@ curl -N http://localhost:8080/api/v1/scans/1/events   # SSE live progress</div>
         <h3>Transparency — what WebOpti measures vs. cannot (yet)</h3>
         <div class="limit-row"><span class="limit-ok">✔</span><span><b>Real, measured:</b> every HTML page (status, TTFB, weight, bytes on the wire, redirect chains, headers, cookies, word counts, DOM size, links, images, JSON-LD validity, duplicates, orphans, depth).</span></div>
         <div class="limit-row"><span class="limit-ok">✔</span><span><b>Real:</b> full security-headers audit, robots.txt/sitemap analysis, broken internal links, duplicate/near-duplicate content, canonical chain resolution.</span></div>
-        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Performance:</b> crawl timing and markup provide risk indicators. On opted-in pages PageSpeed Insights can supply mobile Lighthouse lab metrics; CrUX separately supplies real-user URL-level p75. TBT is not INP. Missing provider data is not a passing result.</span></div>
+        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Performance:</b> crawl timing and markup provide risk indicators. On opted-in pages local Lighthouse reports or PageSpeed Insights can supply mobile lab metrics; CrUX separately supplies real-user URL-level p75. TBT is not INP. Missing provider data is not a passing result.</span></div>
         <div class="limit-row"><span class="limit-warn">◐</span><span><b>Browser sample:</b> Chromium renders a script-free snapshot at 375 px; axe checks contrast and hidden focus. This is not a full interactive accessibility audit.</span></div>
         <div class="limit-row"><span class="limit-warn">◐</span><span><b>Network samples:</b> configured origins can supply asset headers, certificate/ALPN and optional DNS evidence. Open a page to see which sources were available.</span></div>
         <div class="limit-row"><span class="limit-ok">✔</span><span><b>Honesty guarantee:</b> every number on screen comes from this crawl — nothing is placeholder, mocked or fabricated. Where something cannot be measured here, we say so.</span></div>

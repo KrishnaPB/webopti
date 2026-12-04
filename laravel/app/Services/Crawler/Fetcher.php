@@ -99,8 +99,7 @@ final class Fetcher
                 if (isset($seen[$target])) {
                     return self::failure($current, $chain, 'redirect loop detected', $ms);
                 }
-                if ($hop === $maxHops || parse_url($target, PHP_URL_HOST) !== parse_url($url, PHP_URL_HOST)
-                    || parse_url($url, PHP_URL_PORT) !== parse_url($target, PHP_URL_PORT) || ($robots && ! $robots->allows($target))) {
+                if ($hop === $maxHops || \App\Support\UrlTools::origin($url) !== \App\Support\UrlTools::origin($target) || ($robots && ! $robots->allows($target))) {
                     return array_merge(self::failure($target, $chain, 'Redirect not followed', $ms), ['status' => $status, 'headers' => $responseHeaders]);
                 }
                 $current = $target;

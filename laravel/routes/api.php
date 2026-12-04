@@ -4,9 +4,15 @@ use App\Http\Controllers\RuleController;
 use App\Http\Controllers\ScanController;
 use App\Http\Controllers\SiteController;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\DB;
 
 Route::prefix('v1')->group(function (): void {
     Route::get('/health', function () {
+        try {
+            DB::selectOne('SELECT 1 AS ready');
+        } catch (\Illuminate\Database\QueryException $e) {
+            return response()->json(['ok' => false, 'error' => 'database unavailable'], 503);
+        }
         return response()->json([
             'ok' => true,
             'dialect' => config('database.default') === 'mysql' ? 'mysql' : config('database.default'),

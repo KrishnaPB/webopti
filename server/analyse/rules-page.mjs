@@ -280,26 +280,14 @@ export function evaluatePage(ctx) {
   $('video[autoplay],audio[autoplay]').toArray().forEach(el => { if ($(el).attr('muted') === undefined && $(el).attr('autoplay') !== undefined) F('A11Y-016', 'notice', 'Autoplay media not muted', {}); });
 
   // ---------- best practices ----------
-  if (!/<!doctype html/i.test(ctx.html)) F('BP-002', 'warning', 'Charset/quirks check: DOCTYPE missing', {});
-  const inlineHandlers = (ctx.html.match(/\son(click|error|load|submit|mouseover)=/gi) || []).length;
-  if (inlineHandlers > 5) F('BP-003', 'notice', `${inlineHandlers} inline event handlers (maintainability)`, { count: inlineHandlers });
-  const blankNoopener = $('a[target=_blank]').toArray().filter(el => !(($(el).attr('rel') || '').includes('noopener'))).length;
-  if (blankNoopener) F('BP-004', 'notice', `${blankNoopener} target=_blank without rel=noopener`, { count: blankNoopener });
   $('iframe').toArray().forEach(el => { if (!$(el).attr('title')) F('BP-013', 'warning', 'iframe without title attribute', {}); });
   if (/<meta[^>]+http-equiv=["']?refresh/i.test(ctx.html)) F('BP-012', 'warning', 'meta refresh used (SEO/a11y anti-pattern)', {});
   if (ctx.contentType && !/text\/html|application\/xhtml/i.test(ctx.contentType)) F('BP-010', 'critical', `HTML page served as ${ctx.contentType}`, {});
   const htmlErrors = (ctx.html.match(/<(div|span|p)[^>]*>/g) && ctx.mismatchedTags) ? ctx.mismatchedTags : 0;
   if (htmlErrors > 0) F('BP-009', 'warning', `${htmlErrors} mismatched tag(s) detected by parser`, { count: htmlErrors });
 
-  // ---------- caching headers ----------
-  const cc = headers['cache-control'] || '';
-  if (cc && /no-store|no-cache/i.test(cc)) F('PERF-029', 'warning', 'Cache-Control disables caching for HTML/assets', { actual: cc });
-  if (!cc && ctx.status === 200) F('PERF-013', 'warning', 'No Cache-Control header', {});
-
-  // ---------- https enforcement sanity for http urls ----------
   if (url.protocol === 'http:' && ctx.status === 200 && !isLoopback(url.hostname)) {
     F('TECH-042', 'critical', 'Site serves content over HTTP without redirect to HTTPS', {});
-    F('SEC-001', 'critical', 'HTTP endpoint serves 200 (HTTPS not enforced)', {});
   }
 
   return findings;

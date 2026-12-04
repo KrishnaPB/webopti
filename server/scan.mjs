@@ -68,7 +68,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
 
   const root = new URL(site.root_url);
   const isPrivateHost = PRIVATE.test(root.hostname);
-  const sameSite = (u) => { try { const t = new URL(u); if (t.origin === root.origin) return true; if (cfg.includeSubdomains && owned(t.href) && t.hostname.endsWith('.' + root.hostname.replace(/^www\./, ''))) return true; return false; } catch { return false; } };
+  const sameSite = (raw) => { try { return new URL(raw).origin === root.origin; } catch { return false; } };
 
   // ---------- seeds: robots.txt + sitemaps ----------
   const full = fullCrawl(root.href);
@@ -124,7 +124,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
     const batch = frontier.slice(i, i + Math.min(Math.max(1,CONCURRENCY), budget - committed));
     i += batch.length;
     if(discovery.crawlDelay)await new Promise(ok=>setTimeout(ok,1000*discovery.crawlDelay));
-    const results = await Promise.all(batch.map((item, idx) => fetchPageJob(scanId, site, item, robots, robotsInfo.body, committed+idx < sampleLimit).catch(e => ({ item, error: e }))));
+    const results = await Promise.all(batch.map((item, idx) => fetchPageJob(scanId, site, item, robots, robotsInfo.body, full && !discovery.crawlDelay && committed+idx < sampleLimit).catch(e => ({ item, error: e }))));
     for (const res of results) {
       if (res.skipped) { continue; }
       if (res.error || res.pageRow == null) { failed++; if (res.item) emitScan(scanId, { type: 'page_error', url: res.item.url, message: String(res.error?.message || 'fetch failed') }); continue; }
@@ -162,6 +162,8 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
     try { await insertIssue(scanId, site.id, si.pageId ?? null, si); }
     catch (e) { console.error('[scan] site issue insert failed', si.ruleId, String(e.message || e)); }
   }
+
+  if (!committed) throw Error(failed ? 'No pages could be audited; see the worker log.' : 'No auditable pages within scope and robots policy.');
 
   // ---------- aggregate & score ----------
   const allIssues = await query('SELECT * FROM issues WHERE scan_id = ?', [scanId]);
@@ -312,7 +314,7 @@ async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget
   let lcpImageHeavy = false;
   const sameOriginImgs = resources.filter(r => r.type === 'image' && !r.isThirdParty).slice(0, 15);
   let firstImgBytes = 0;
-  for (const img of sameOriginImgs) {
+  for (const img of withinBudget ? sameOriginImgs : []) {
     try { const head = await fetchWithRedirects(img.url, { method: 'HEAD', maxHops: 3, robots, localOrigin:new URL(site.root_url).origin }); const len = Number(head.headers['content-length'] || 0); img.bytes = len || null; if (len > 500_000 && firstImgBytes === 0) firstImgBytes = len; } catch { img.bytes = null; }
   }
   if (firstImgBytes > 500_000) lcpImageHeavy = true;
@@ -322,13 +324,13 @@ async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget
   for (const k of ['strict-transport-security', 'content-security-policy', 'x-frame-options', 'x-content-type-options', 'referrer-policy', 'permissions-policy', 'server', 'x-powered-by']) if (res.headers[k]) secHeaders[k] = res.headers[k];
 
   // favicon probe (only seed page)
-  let faviconStatus = 200;
-  if (item.depth === 0) {
+  let faviconStatus = null;
+  if (withinBudget && item.depth === 0) {
     try { const iconHref = $('link[rel~="icon"]').attr('href'); const icon=new URL(iconHref || '/favicon.ico',item.url); if(icon.origin!==new URL(item.url).origin) throw Error('external icon'); const fr=await fetchWithRedirects(icon.href,{method:'HEAD',robots,localOrigin:new URL(site.root_url).origin}); faviconStatus = fr.status; } catch { faviconStatus = 0; }
   }
 
   // persist page
-  const idx = (metaRobots && /noindex|none/i.test(metaRobots)) ? 'noindex' : 'indexable';
+  const idx = res.status !== 200 || /\bnoindex\b|\bnone\b/i.test([metaRobots, res.headers['x-robots-tag']].join(' ')) ? 'noindex' : canonical && normalizeUrl(canonical).hash !== item.hash ? 'canonicalized' : 'indexable';
   const pageIns = await run(`INSERT INTO pages (scan_id, website_id, url, url_hash, path, depth, discovered_via, parent_url, http_status, content_type, final_url, redirect_chain, response_ms, dns_ms, tcp_ms, tls_ms, ttfb_ms, bytes, title, meta_description, h1, word_count, canonical, meta_robots, lang, has_viewport, compression, cache_control, security_headers, set_cookie, content_sha256, indexability, fetched_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [scanId, site.id, item.url, item.hash, url.pathname, item.depth, item.via, item.parentUrl, res.status, ct.slice(0, 120), res.finalUrl, JSON.stringify(res.redirectChain || []),

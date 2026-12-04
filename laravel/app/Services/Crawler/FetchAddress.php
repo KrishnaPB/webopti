@@ -8,7 +8,7 @@ final class FetchAddress
     public static function pin(string $url): ?array
     {
         $parts = parse_url($url);
-        if (! $parts || preg_match('~(?:^|/)(?:\.git(?:/|$)|\.env(?:[./]|$))~i', rawurldecode($parts['path'] ?? '')) || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass'])) { return null; }
+        if (! $parts || preg_match('~(?:^|/)(?:\.git(?:/|$)|\.env(?:[./]|$)|backup\.zip$)~i', rawurldecode($parts['path'] ?? '')) || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass'])) { return null; }
         $host = trim($parts['host'] ?? '', '[]');
         if ($host === '') { return null; }
         $local = env('WEBOPTI_ALLOW_PRIVATE') === '1' && in_array($host, ['127.0.0.1','localhost','::1'], true);
