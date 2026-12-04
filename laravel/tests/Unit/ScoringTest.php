@@ -46,6 +46,16 @@ final class ScoringTest extends TestCase
         $this->assertSame([20, 60, 100], [$p10, $p50, $p90]);
     }
 
+    public function test_fix_priority_sums_actual_per_finding_severities(): void
+    {
+        $top = Scoring::rankTopFixes([
+            ['rule_id' => 'PERF-001', 'severity' => 'warning', 'category' => 'performance'],
+            ['rule_id' => 'PERF-001', 'severity' => 'critical', 'category' => 'performance'],
+        ]);
+        $this->assertSame(42.0, $top[0]['penalty']);
+        $this->assertSame('critical', $top[0]['severity']);
+    }
+
     public function test_rank_top_fixes_limits_to_eight(): void
     {
         $issues = [];

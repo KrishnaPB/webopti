@@ -241,9 +241,8 @@ final class CrawlManager
         $chain = $res['redirectChain'];
 
         // Redirect-only row: first-hop status, 0 bytes, target crawled separately as its own page.
-        $final = UrlTools::normalize($res['finalUrl'] ?? $item['url']);
-        if (! empty($res['finalUrl']) && $final['hash'] !== $item['hash']) {
-            $hopStatus = $chain !== [] ? (int) $chain[0]['status'] : ($res['status'] ?: 301);
+        if ($chain !== []) {
+            $hopStatus = (int) $chain[0]['status'];
             $pageId = (int) DB::table('pages')->insertGetId([
                 'scan_id' => $scanId, 'website_id' => $site->id,
                 'url' => $item['url'], 'url_hash' => $item['hash'],
@@ -254,21 +253,19 @@ final class CrawlManager
                 'bytes' => 0, 'compression' => 'unknown', 'indexability' => 'canonicalized',
                 'fetched_at' => Carbon::now('UTC'),
             ]);
-            if (count($chain) > 1) {
-                try {
-                    self::insertIssue($scanId, $site->id, $pageId, [
-                        'ruleId' => 'TECH-004', 'severity' => 'warning',
-                        'title' => 'Redirect chain of ' . count($chain) . ' hops',
-                        'detail' => ['chain' => array_map(fn ($h) => $h['status'] . ' → ' . ($h['location'] ?? ''), $chain)],
-                    ]);
-                } catch (\Throwable $e) {
-                    logger()->error('issue insert failed TECH-004', ['error' => $e->getMessage()]);
-                }
+            $loop = $res['error'] === 'redirect loop detected';
+            if ($loop || count($chain) > 1) {
+                self::insertIssue($scanId, $site->id, $pageId, [
+                    'ruleId' => $loop ? 'TECH-005' : 'TECH-004',
+                    'severity' => $loop || count($chain) >= 3 ? 'critical' : 'warning',
+                    'title' => $loop ? 'Redirect loop detected' : 'Redirect chain of ' . count($chain) . ' hops',
+                    'detail' => ['chain' => array_map(fn ($h) => $h['status'] . ' → ' . ($h['location'] ?? ''), $chain)],
+                ]);
             }
             $sameHost = strtolower(parse_url($res['finalUrl'], PHP_URL_HOST) ?? '') === $siteHost;
             $pageRow = (array) DB::table('pages')->where('id', $pageId)->first();
             $pageRow['redirect_chain'] = $chain; // decode for site rules
-            return ['pageRow' => $pageRow, 'textSample' => '', 'internalLinks' => $sameHost ? [$res['finalUrl']] : [], 'resourceCount' => 1];
+            return ['pageRow' => $pageRow, 'textSample' => '', 'internalLinks' => $sameHost && ! $res['error'] ? [$res['finalUrl']] : [], 'resourceCount' => 1];
         }
 
         $isHtml = (bool) preg_match('/text\/html|application\/xhtml/i', $ct)
@@ -279,7 +276,7 @@ final class CrawlManager
 
         $html = $res['body'];
         $parser = new HtmlParser($html);
-        $text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?? '');
+        $text = $parser->bodyText();
         $words = UrlTools::wordCount($text);
         $titleEls = $parser->elements('title');
         $title = $titleEls !== [] ? (html_entity_decode(trim($parser->text($titleEls[0])), ENT_QUOTES | ENT_HTML5, 'UTF-8') ?: null) : null;

@@ -53,23 +53,15 @@ jobs:
         run: |
           npm ci --no-audit --no-fund 2>&1 | tee "$RUNNER_TEMP/npm.log"
           npm test 2>&1 | tee "$RUNNER_TEMP/node-test.log"
+          echo "::notice title=Node tests::$(grep -E '^# (tests|pass|fail|skipped) ' "$RUNNER_TEMP/node-test.log" | paste -sd ' ' -)"
         env:
           DB_CONNECTION: sqlite
       - name: Install PHP dependencies
         working-directory: laravel
         run: |
           cp .env.example .env
+          composer validate --strict
           composer install --no-interaction --prefer-dist 2>&1 | tee "$RUNNER_TEMP/composer.log"
-      - name: Save resolved dependency lock for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: composer-lock
-          path: laravel/composer.lock
-          retention-days: 3
-      - name: Bootstrap the dependency lock for this branch
-        if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'arena/1fde2705-webopti'
-        run: |
-          xz -9ec laravel/composer.lock | base64 -w0 | fold -w 3800 | awk '{print "::notice title=Resolved public lock " NR "::" $0}'
       - name: Boot, migrate, seed and run PHPUnit
         working-directory: laravel
         run: |
@@ -79,6 +71,8 @@ jobs:
           php artisan key:generate
           php artisan migrate --force --seed
           composer test
+          grep -E '^OK \(' "$RUNNER_TEMP/php-check.log" | tail -1 | sed 's/^/::notice title=PHPUnit::/'
+          php -r 'require "vendor/autoload.php"; printf("::notice title=Target stack::PHP %s; Laravel %s; MySQL %s.\n", PHP_VERSION, \Illuminate\Foundation\Application::VERSION, (new PDO("mysql:host=".getenv("DB_HOST").";dbname=".getenv("DB_DATABASE"),getenv("DB_USERNAME"),getenv("DB_PASSWORD")))->query("SELECT VERSION()")->fetchColumn());'
       - name: Crawl, queue, browser and exports against MySQL
         run: |
           exec > >(tee "$RUNNER_TEMP/smoke.log") 2>&1

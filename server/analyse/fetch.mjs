@@ -8,10 +8,11 @@ const MAX_BODY = 5 * 1024 * 1024;
 const TIMEOUT_MS = Number(process.env.SCAN_FETCH_TIMEOUT_MS || 30000);
 
 async function requestOnce(url, method, localOrigin) {
+  const started = process.hrtime.bigint();
   const pin = await addressFor(url, localOrigin);
+  const dnsMs = Number(process.hrtime.bigint() - started) / 1e6;
   return new Promise((resolve, reject) => {
-    const started = process.hrtime.bigint();
-    let firstByteAt = null, dnsMs = null, tcpMs = null, tlsMs = null, connectStart = null;
+    let firstByteAt = null, tcpMs = null, tlsMs = null, connectStart = null, connectedAt = null;
     const mod = url.startsWith('https:') ? https : http;
     const req = mod.request(url, {
       method, agent:false, autoSelectFamily:false, family:pin.family, lookup:(_,opts,callback)=>callback(null,pin.address,pin.family),
@@ -60,9 +61,8 @@ async function requestOnce(url, method, localOrigin) {
     });
     req.on('socket', (socket) => {
       connectStart = process.hrtime.bigint();
-      socket.on('lookup', () => { dnsMs = Number((process.hrtime.bigint() - connectStart) / 1000000n); });
-      socket.on('connect', () => { tcpMs = Number((process.hrtime.bigint() - connectStart) / 1000000n); });
-      socket.on('secureConnect', () => { tlsMs = Number((process.hrtime.bigint() - connectStart) / 1000000n); });
+      socket.on('connect', () => { connectedAt=process.hrtime.bigint(); tcpMs = Number(connectedAt-connectStart) / 1e6; });
+      socket.on('secureConnect', () => { tlsMs = Number(process.hrtime.bigint() - (connectedAt ?? connectStart)) / 1e6; });
     });
     req.on('timeout', () => req.destroy(new Error(`timeout after ${TIMEOUT_MS} ms`)));
     req.on('error', reject);
@@ -74,8 +74,10 @@ async function requestOnce(url, method, localOrigin) {
 export async function fetchWithRedirects(rawUrl, { maxHops = 10, method = 'GET', robots=null, localOrigin=null } = {}) {
   let url = rawUrl;
   const chain = [];
+  const seen = new Set();
   for (let hop = 0; hop <= maxHops; hop++) {
     if (!permitted(robots,url)) throw Error('Disallowed by robots.txt');
+    seen.add(url);
     const res = await requestOnce(url, method, localOrigin);
     const location = res.headers.location;
     const isRedirect = res.status >= 300 && res.status < 400 && location;
@@ -85,6 +87,8 @@ export async function fetchWithRedirects(rawUrl, { maxHops = 10, method = 'GET',
     let next;
     try { next = new URL(location, url); } catch { return { ...res, finalUrl: url, redirectChain: chain }; }
     if (!/^https?:$/.test(next.protocol)) return { ...res, finalUrl: url, redirectChain: chain, error: 'non-http redirect target refused' };
+    next.hash = '';
+    if(seen.has(next.href)) return {...res,finalUrl:next.href,redirectChain:chain,error:'redirect loop detected'};
     if(next.origin!==new URL(rawUrl).origin || hop===maxHops || !permitted(robots,next.href)) return {...res, finalUrl:next.href, redirectChain:chain};
     url = next.toString();
   }

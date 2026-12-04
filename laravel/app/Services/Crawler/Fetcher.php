@@ -28,6 +28,7 @@ final class Fetcher
         for ($hop = 0; $hop <= $maxHops; $hop++) {
             $t0 = microtime(true);
             $pin = FetchAddress::pin($current);
+            $resolveMs = (microtime(true) - $t0) * 1000;
             if ($pin === null || ($robots && ! $robots->allows($current))) { return self::failure($current, $chain, 'Target outside crawl policy', 0); }
             $ch = curl_init($current);
             $body = '';
@@ -84,11 +85,11 @@ final class Fetcher
             $status = (int) ($info['http_code'] ?? 0);
 
             $timings = [
-                'dnsMs' => (float) (($info['namelookup_time'] ?? 0) * 1000),
+                'dnsMs' => $resolveMs,
                 'tcpMs' => (float) ((($info['connect_time'] ?? 0) - ($info['namelookup_time'] ?? 0)) * 1000),
                 'tlsMs' => max(0, (($info['appconnect_time'] ?? 0) - ($info['connect_time'] ?? 0)) * 1000),
-                'ttfbMs' => (float) (($info['starttransfer_time'] ?? 0) * 1000),
-                'totalMs' => (float) (($info['total_time'] ?? 0) * 1000),
+                'ttfbMs' => $resolveMs + (float) (($info['starttransfer_time'] ?? 0) * 1000),
+                'totalMs' => $ms,
             ];
 
             if ($status >= 300 && $status < 400 && ! empty($responseHeaders['location'])) {
@@ -97,7 +98,7 @@ final class Fetcher
                 $chain[] = ['url' => $current, 'status' => $status, 'location' => $location, 'ms' => round($ms, 3)];
                 $seen[$current] = true;
                 if (isset($seen[$target])) {
-                    return self::failure($current, $chain, 'redirect loop detected', $ms);
+                    return self::failure($target, $chain, 'redirect loop detected', $ms);
                 }
                 if ($hop === $maxHops || \App\Support\UrlTools::origin($url) !== \App\Support\UrlTools::origin($target) || ($robots && ! $robots->allows($target))) {
                     return array_merge(self::failure($target, $chain, 'Redirect not followed', $ms), ['status' => $status, 'headers' => $responseHeaders]);

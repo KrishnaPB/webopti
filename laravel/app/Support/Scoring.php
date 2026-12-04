@@ -59,25 +59,24 @@ final class Scoring
      * @param  array<int, array{rule_id:string, severity:string, category:string}>  $issues
      * @return array<int, array{ruleId:string, category:string, severity:string, count:int, name:string, penalty:float}>
      */
-    public static function rankTopFixes(array $issues): array
+    public static function rankTopFixes(array $issues, ?int $limit = 8): array
     {
         $rules = RuleCatalog::byId();
         $byRule = [];
         foreach ($issues as $issue) {
-            $r = $issue['rule_id'];
-            if (! isset($byRule[$r])) {
-                $byRule[$r] = ['ruleId' => $r, 'category' => $issue['category'] ?? 'technical', 'severity' => $issue['severity'], 'count' => 0];
+            $id = $issue['rule_id'];
+            $severity = $issue['severity'];
+            $byRule[$id] ??= ['ruleId' => $id, 'name' => $rules[$id]['name'] ?? $id,
+                'category' => $issue['category'] ?? 'technical', 'severity' => $severity, 'count' => 0, 'penalty' => 0.0];
+            $byRule[$id]['count']++;
+            $byRule[$id]['penalty'] += (self::SEV_PENALTY[$severity] ?? 6.0) * ($rules[$id]['weight'] ?? 1.0);
+            if (self::SEV_PENALTY[$severity] > self::SEV_PENALTY[$byRule[$id]['severity']]) {
+                $byRule[$id]['severity'] = $severity;
             }
-            $byRule[$r]['count']++;
         }
-        $ranked = array_map(function (array $r) use ($rules): array {
-            $meta = $rules[$r['ruleId']] ?? null;
-            $r['name'] = $meta['name'] ?? $r['ruleId'];
-            $r['penalty'] = $r['count'] * (self::SEV_PENALTY[$r['severity']] ?? 6.0) * ($meta['weight'] ?? 1.0);
-            return $r;
-        }, array_values($byRule));
-        usort($ranked, fn (array $a, array $b) => $b['penalty'] <=> $a['penalty']);
-        return array_slice($ranked, 0, 8);
+        $ranked = array_values($byRule);
+        usort($ranked, fn ($a, $b) => ($b['penalty'] <=> $a['penalty']) ?: strcmp($a['ruleId'], $b['ruleId']));
+        return array_slice($ranked, 0, $limit);
     }
 
     /** @param array<int, int> $composites */

@@ -13,10 +13,11 @@ import { query, run, nowIso } from './db.mjs';
 const RULES = new Map(CATALOG.map(r => [r[0], { id: r[0], category: r[1], name: r[2], severity: r[3], weight: r[4], effort: r[5], fixType: r[6], implemented: !!r[7] }]));
 const PRIVATE = /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.)/i;
 const SKIP_EXT = /\.(pdf|zip|rar|7z|gz|tar|docx?|xlsx?|pptx?|jpe?g|png|gif|webp|avif|svg|ico|css|js|mjs|map|woff2?|ttf|otf|eot|mp[34]|wav|avi|mov|mkv|webm|json|xml|rss|csv|txt|md)$/i;
-// gap-fill imports (cheerio load)
+
 import robotsParser from 'robots-parser';
-import { fullCrawl, owned } from './audit/common.mjs';
+import { fullCrawl } from './audit/common.mjs';
 import { discover } from './audit/discovery.mjs';
+import { rankFixes } from './audit/ranking.mjs';
 import { auditPage } from './audit/page.mjs';
 import { auditSite, failedTransport } from './audit/site.mjs';
 import { permitted } from './audit/network.mjs';
@@ -188,7 +189,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
   const pct90 = sorted.length ? Math.round(100 * sorted.filter(s => s >= 90).length / sorted.length) : 0;
   const sevCount = { critical: 0, warning: 0, notice: 0 };
   for (const it of allIssues) sevCount[it.severity] = (sevCount[it.severity] || 0) + 1;
-  const topFixes = rankTopFixes(allIssues);
+  const topFixes = rankFixes(allIssues);
   const grade = gradeFor(compositeAvg);
 
   await run(`UPDATE scans SET status='completed', pages_ok=?, pages_failed=?, bytes_total=?, requests_total=?,
@@ -211,13 +212,6 @@ function computeCategoryScores(issues) {
   return Object.fromEntries(Object.entries(pen).map(([c, p]) => [c, Math.max(0, Math.round(100 - p))]));
 }
 function compositeOf(cat) { return Math.round(Object.entries(CATEGORY_WEIGHTS).reduce((acc, [c, w]) => acc + w * (cat[c] ?? 100), 0)); }
-function rankTopFixes(issues) {
-  const byRule = new Map();
-  for (const it of issues) { const r = byRule.get(it.rule_id) || { ruleId: it.rule_id, category: it.category, severity: it.severity, count: 0 }; r.count++; byRule.set(it.rule_id, r); }
-  return [...byRule.values()].map(r => ({ ...r, name: RULES.get(r.ruleId)?.name || r.ruleId, penalty: r.count * (SEV_PENALTY[r.severity] || 5) * (RULES.get(r.ruleId)?.weight ?? 1) }))
-    .sort((a, b) => b.penalty - a.penalty).slice(0, 8);
-}
-
 async function insertIssue(scanId, websiteId, pageId, { ruleId, severity, title, detail }) {
   const fp = createHash('sha1').update(`${ruleId}|${pageId ?? 0}|${JSON.stringify(detail || {}).slice(0, 120)}`).digest('hex');
   const ins = await run('INSERT INTO issues (scan_id, page_id, website_id, rule_id, fingerprint, severity, category, title, detail) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -231,13 +225,10 @@ async function insertIssue(scanId, websiteId, pageId, { ruleId, severity, title,
 async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget) {
   const res = await fetchWithRedirects(item.url, {robots, localOrigin:new URL(site.root_url).origin});
   const ct = String(res.headers['content-type'] || '');
-  const base = { id: null };
   if (res.error && !res.status) throw new Error(res.error);
 
   // ---------- redirect-only row (status from first hop; target enqueued separately) ----------
-  const finalN = res.finalUrl ? normalizeUrl(res.finalUrl) : null;
-  const redirected = finalN && finalN.hash !== item.hash;
-  if (redirected) {
+  if (res.redirectChain?.length) {
     const chain = res.redirectChain || [];
     const hopStatus = chain.length ? chain[0].status : (res.status || 301);
     let path = '/'; try { path = new URL(item.url).pathname; } catch {}
@@ -246,11 +237,18 @@ async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget
       [scanId, site.id, item.url, item.hash, path, item.depth, item.via, item.parentUrl || null, hopStatus, ct.slice(0, 120) || null, res.finalUrl,
        JSON.stringify(chain), 0, 'unknown', 'canonicalized', nowIso()]);
     const pageId = ins.lastInsertRowid;
-    if (chain.length > 1) { try { await insertIssue(scanId, site.id, pageId, { ruleId: 'TECH-004', severity: 'warning', title: `Redirect chain of ${chain.length} hops`, detail: { chain: chain.map(h => `${h.status} → ${h.location || ''}`) } }); } catch (e) { console.error('[scan] issue insert failed TECH-004', String(e.message || e)); } }
+    const loop = res.error === 'redirect loop detected';
+    if (loop || chain.length > 1) {
+      await insertIssue(scanId,site.id,pageId,{
+        ruleId: loop ? 'TECH-005' : 'TECH-004', severity: loop || chain.length >= 3 ? 'critical' : 'warning',
+        title: loop ? 'Redirect loop detected' : `Redirect chain of ${chain.length} hops`,
+        detail:{chain:chain.map(h=>`${h.status} → ${h.location || ''}`)}
+      });
+    }
     const rows = await query('SELECT * FROM pages WHERE id = ?', [pageId]);
     let rootHost = ''; try { rootHost = new URL(site.root_url).hostname; } catch {}
     const sameHost = (() => { try { return new URL(res.finalUrl).hostname === rootHost; } catch { return false; } })();
-    return { item, pageRow: rows[0], textSample: '', internalLinks: sameHost ? [res.finalUrl] : [], resourceCount: 1 };
+    return { item, pageRow: rows[0], textSample: '', internalLinks: sameHost && !res.error ? [res.finalUrl] : [], resourceCount: 1 };
   }
   const isHtml = /text\/html|application\/xhtml/i.test(ct) || (/text\/plain/i.test(ct) && /^\s*(?:<!doctype html|<html\b)/i.test(res.body.subarray(0,256).toString()));
   if (!isHtml) return { item, pageRow: null, skipped: true };
@@ -258,7 +256,9 @@ async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget
   const html = res.body.toString('utf8');
   const $ = cheerio.load(html);
   const url = new URL(res.finalUrl || item.url);
-  const text = $('body').text().replace(/\s+/g, ' ').trim();
+  const textBody = $('body').clone();
+  textBody.find('script,style,template,noscript').remove();
+  const text = textBody.text().replace(/\s+/g, ' ').trim();
   const words = wordCount(text);
   const title = ($('title').first().text() || '').trim() || null;
   const metaDescription = ($('meta[name="description"]').attr('content') || '').trim() || null;

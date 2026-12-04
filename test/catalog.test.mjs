@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG, CATEGORY_WEIGHTS, SEV_PENALTY, gradeFor } from '../server/analyse/catalog.mjs';
+import { rankFixes } from '../server/audit/ranking.mjs';
 import { fixFor, FIX_TEMPLATES } from '../server/analyse/fixes.mjs';
 import { zipStore, buildOptimizationPack } from '../server/report.mjs';
 
@@ -73,4 +74,11 @@ test('buildOptimizationPack renders a real ZIP with README + fix files', () => {
   assert.ok(pack.includes(Buffer.from('README.md')), 'README entry present');
   assert.ok(pack.includes(Buffer.from('SEC-003')), 'rule id present in pack');
   assert.ok(pack.length > 500, 'pack should not be trivially small');
+});
+
+test('fix priority adds per-finding severities, independent of input order', () => {
+  const rows=['warning','critical'].map(severity=>({rule_id:'PERF-001', category:'performance', severity}));
+  const [top]=rankFixes(rows);
+  assert.equal(top.penalty,42); assert.equal(top.severity,'critical');
+  assert.deepEqual(rankFixes(rows.reverse()),[top]);
 });

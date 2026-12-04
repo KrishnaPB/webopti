@@ -61,6 +61,16 @@ final class HtmlParser
         return trim($el->textContent ?? '');
     }
 
+    /** Text for readability, keywords and content hashes; not inline script or stylesheet source. */
+    public function bodyText(): string
+    {
+        $parts = [];
+        foreach ($this->xpath->query('//body//text()[not(ancestor::script or ancestor::style or ancestor::template or ancestor::noscript)]') ?: [] as $text) {
+            $parts[] = $text->nodeValue;
+        }
+        return trim(preg_replace('/\s+/u', ' ', implode(' ', $parts)) ?? '');
+    }
+
     /** Attribute or null when absent (mirrors cheerio's undefined). */
     public function attr(DOMElement $el, string $name): ?string
     {

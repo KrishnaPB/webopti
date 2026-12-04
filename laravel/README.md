@@ -12,7 +12,7 @@ npm ci
 cd laravel
 cp .env.example .env
 # Set DB_HOST, DB_DATABASE, DB_USERNAME and DB_PASSWORD for your database.
-composer install
+composer install  # uses the committed lockfile
 php artisan key:generate
 php artisan migrate --seed
 composer test
@@ -34,7 +34,7 @@ For another authorized site set its exact origin in `WEBOPTI_AUDIT_ORIGINS`, the
 
 ## What is verified
 
-[The PR workflow](../.github/workflows/webopti.yml) uses PHP 8.3, MySQL 8.4, Composer, Node 22 and Chrome. It performs a fresh migration and catalog seed, runs PHPUnit and the Node tests, creates a real mobile Lighthouse report for the bundled fixture, and scans that fixture into MySQL. The browser smoke test checks the rendered score, queues a second scan, observes progress and completion, opens the HTML report, downloads CSV/JSON and unzips the Optimization Pack. Check the workflow **on the PR head** for the actual pass/fail result; a mergeable diff alone is not a passing check.
+[The PR workflow](../.github/workflows/webopti.yml) uses PHP 8.3, MySQL 8.4, Composer, Node 22 and Chrome. It performs a fresh migration and catalog seed, runs PHPUnit and the Node tests, creates a real mobile Lighthouse report for the bundled fixture, and scans that fixture into MySQL. The browser smoke test checks the rendered score and page drawer, marks a real finding fixed and verifies persistence, queues a second scan, observes progress and completion, opens the HTML report, downloads CSV/JSON and unzips the Optimization Pack. Check the workflow **on the PR head** for the actual pass/fail result; a mergeable diff alone is not a passing check.
 
 Independent local checks include native PHP 8.3 syntax checks, a SQLite fixture crawl in the Node edition, real Chromium/axe layout tests, and a Lighthouse run on the local demo. Live Google PSI/CrUX responses are **not** part of CI: provider normalizers are tested with fixtures. No claim of real-user mobile CWV is made from a localhost run.
 

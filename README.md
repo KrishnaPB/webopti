@@ -17,7 +17,7 @@ Apache / Laravel / HTML / shell, plus suggested `sitemap.xml`, `robots.txt`,
 npm ci
 npm start                 # http://localhost:8080  (seeds + scans the bundled demo site)
 npm test                  # rule, provider, integration and fixture crawl tests
-npm run scan -- scan http://127.0.0.1:8080/demo-site/ --max-pages 50   # CLI
+WEBOPTI_ALLOW_PRIVATE=1 npm run scan -- scan http://127.0.0.1:8080/demo-site/ --max-pages 50   # local demo only
 ```
 
 Open http://localhost:8080 — the dashboard shows the seeded **Acme Widgets**
@@ -54,7 +54,7 @@ Environment flags:
   Deterministic and reproducible — no randomness.
 - **Fixes, not just findings** — every implemented rule maps to a curated fix
   (effort/impact/snippets per stack). The **Optimization Pack** ZIP contains the
-  README prioritized by penalty weight, `fixes/NN-rule.md` per rule, `issues.json`,
+  README prioritized by penalty weight, `fixes/NN-rule.md` per rule, `issues.json`, `measurements.json`,
   `sitemap-suggested.xml`, `robots-suggested.txt`, `_headers`, `nginx-security.conf`,
   `.htaccess`.
 - **Reports** — printable HTML (browser → PDF), CSV (all findings), raw JSON,
