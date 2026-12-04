@@ -257,8 +257,8 @@ final class PageAuditor
         }
 
         // ---------- social / schema ----------
-        $og = function (string $property) use ($html): ?array {
-            return preg_match('/<meta[^>]+property=["\']?og:' . preg_quote($property, '/') . '["\']?[^>]*>/i', $html) ? true : null;
+        $og = function (string $property) use ($html): bool {
+            return preg_match('/<meta[^>]+property=["\']?og:' . preg_quote($property, '/') . '["\']?[^>]*>/i', $html) === 1;
         };
         if (! $og('title') || ! $og('description') || ! $og('image')) {
             $F('ONPAGE-027', 'warning', 'Open Graph tags incomplete (og:title/description/image)');

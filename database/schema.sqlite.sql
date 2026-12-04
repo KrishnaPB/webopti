@@ -95,3 +95,8 @@ CREATE TABLE IF NOT EXISTS scan_summaries (
   p10_score INTEGER, p50_score INTEGER, p90_score INTEGER, pct_pages_90plus INTEGER,
   issues_by_severity TEXT NOT NULL, category_scores TEXT NOT NULL, top_fixes TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS page_audits (
+  page_id INTEGER PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+  measurements TEXT NOT NULL
+);

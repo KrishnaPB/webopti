@@ -14,7 +14,11 @@ const RULES = new Map(CATALOG.map(r => [r[0], { id: r[0], category: r[1], name: 
 const PRIVATE = /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.)/i;
 const SKIP_EXT = /\.(pdf|zip|rar|7z|gz|tar|docx?|xlsx?|pptx?|jpe?g|png|gif|webp|avif|svg|ico|css|js|mjs|map|woff2?|ttf|otf|eot|mp[34]|wav|avi|mov|mkv|webm|json|xml|rss|csv|txt|md)$/i;
 // gap-fill imports (cheerio load)
-import * as cheerioAll from 'cheerio';
+import robotsParser from 'robots-parser';
+import { discover } from './audit/discovery.mjs';
+import { auditPage } from './audit/page.mjs';
+import { auditSite } from './audit/site.mjs';
+import { permitted } from './audit/network.mjs';
 
 // ---------- scan event bus (SSE / CLI) ----------
 const listeners = new Map(); // scanId -> Set<fn>
@@ -66,29 +70,11 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
   const sameSite = (u) => { try { const t = new URL(u); if (t.hostname === root.hostname) return true; if (cfg.includeSubdomains && t.hostname.endsWith('.' + root.hostname.replace(/^www\./, ''))) return true; return false; } catch { return false; } };
 
   // ---------- seeds: robots.txt + sitemaps ----------
-  let sitemapUrls = [], robotsInfo = { status: 0, body: '' };
-  try {
-    const r = await fetchWithRedirects(new URL('/robots.txt', root).toString());
-    robotsInfo = { status: r.status, body: r.status === 200 ? r.body.toString('utf8') : '' };
-  } catch { /* robots optional */ }
-  const sitemapSeeds = new Set();
-  if (robotsInfo.body) for (const m of robotsInfo.body.matchAll(/^\s*sitemap:\s*(\S+)/gim)) sitemapSeeds.add(m[1].trim());
-  sitemapSeeds.add(new URL('/sitemap.xml', root).toString());
-  for (const sm of sitemapSeeds) {
-    if (sitemapUrls.length > 20000) break;
-    try {
-      const r = await fetchWithRedirects(sm);
-      if (r.status !== 200) continue;
-      let buf = r.body;
-      if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) { try { buf = (await import('node:zlib')).gunzipSync(buf); } catch { continue; } }
-      const $sx = cheerioAll.load(buf.toString('utf8'), { xmlMode: true });
-      const locs = $sx('sitemapindex > sitemap > loc, urlset > url > loc').toArray().map(el => $sx(el).text().trim()).filter(Boolean);
-      const isIndex = $sx('sitemapindex').length > 0;
-      if (isIndex) { sitemapSeeds.forEach(s => sitemapSeeds.delete(s)); for (const loc of locs.slice(0, 50)) sitemapSeeds.add(loc); }
-      else sitemapUrls.push(...locs);
-    } catch { /* sitemap optional */ }
-  }
-  sitemapUrls = [...new Set(sitemapUrls)];
+  const discovery = await discover(root.href);
+  const sitemapUrls = discovery.urls, robotsInfo = {body:discovery.robotsText, status:discovery.robotsStatus};
+  const robots = robotsParser(new URL('/robots.txt', root).href, robotsInfo.body);
+  const blocked = [], facts = [];
+  const sampleLimit = Math.min(50, Math.max(0, Number(process.env.WEBOPTI_SAMPLE_PAGES ?? 3)));
 
   // robots-based findings (site-level)
   const siteIssues = [];
@@ -109,6 +95,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
     if (!sameSite(n.normalized)) return;
     if (SKIP_EXT.test(new URL(n.normalized).pathname)) return;
     visited.add(n.hash);
+    if (!permitted(robots,n.normalized)) { if(blocked.length<50)blocked.push(n.normalized); return; }
     frontier.push({ url: n.normalized, hash: n.hash, depth, via, parentUrl: parentUrl || null });
   };
   enqueue(root.toString(), 0, 'seed', null);
@@ -124,14 +111,15 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
   // sliced (not by CONCURRENCY) or newly enqueued pages get skipped wholesale.
   let i = 0;
   while (i < frontier.length && committed < budget) {
-    const batch = frontier.slice(i, i + CONCURRENCY);
+    const batch = frontier.slice(i, i + Math.min(Math.max(1,CONCURRENCY), budget - committed));
     i += batch.length;
-    const results = await Promise.all(batch.map(item => fetchPageJob(scanId, site, item).catch(e => ({ item, error: e }))));
+    const results = await Promise.all(batch.map((item, idx) => fetchPageJob(scanId, site, item, robots, robotsInfo.body, committed+idx < sampleLimit).catch(e => ({ item, error: e }))));
     for (const res of results) {
       if (res.skipped) { continue; }
       if (res.error || res.pageRow == null) { failed++; if (res.item) emitScan(scanId, { type: 'page_error', url: res.item.url, message: String(res.error?.message || 'fetch failed') }); continue; }
       committed++; ok++;
       pages.push(res.pageRow);
+      const {id,url,http_status,indexability,final_url}=res.pageRow; facts.push({id,url,http_status,indexability,final_url,facts:res.facts});
       pageTexts.push({ pageId: res.pageRow.id, url: res.pageRow.url, sha: res.pageRow.content_sha256, text: res.textSample });
       bytesTotal += res.pageRow.bytes || 0;
       requestsTotal += res.resourceCount || 1;
@@ -142,13 +130,8 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
     emitScan(scanId, { type: 'progress', committed, failed, frontier: frontier.length - i, budget });
   }
 
-  // ---------- exposed-files probe (loopback or explicitly enabled) ----------
-  const probeAllowed = isPrivateHost || process.env.WEBOPTI_ALLOW_EXPOSED_PROBE === '1';
-  if (probeAllowed) {
-    for (const p of ['/.env', '/.git/HEAD']) {
-      try { const r = await fetchWithRedirects(new URL(p, root).toString(), { method: 'HEAD' }); if (r.status === 200) addSiteIssue('SEC-024', 'critical', `Sensitive file exposed: ${p}`, { url: p, status: 200 }); } catch {}
-    }
-  }
+  const extra = await auditSite({root:root.href,pages:facts,discovery,blocked});
+  siteIssues.push(...extra.findings);
 
   // ---------- HTTPS enforcement check (https sites, non-loopback) ----------
   if (root.protocol === 'https:' && !isPrivateHost) {
@@ -201,7 +184,7 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
     [ok, failed, bytesTotal, requestsTotal,
      avgCat.performance, avgCat.technical, avgCat.onpage, avgCat.security, avgCat.accessibility, avgCat.best_practices, avgCat.content, avgCat.mobile,
      compositeAvg, grade, pageRows.length,
-     JSON.stringify({ sevCount, topFixes, avgCat, pct10: pct(0.1), pct50: pct(0.5), pct90: pct(0.9), pct90plus: pct90, durationMs: Date.now() - t0 }),
+     JSON.stringify({ siteObservations:extra.network, sevCount, topFixes, avgCat, pct10: pct(0.1), pct50: pct(0.5), pct90: pct(0.9), pct90plus: pct90, durationMs: Date.now() - t0 }),
      nowIso(), scanId]);
   await run('DELETE FROM scan_summaries WHERE scan_id = ?', [scanId]);
   await run('INSERT INTO scan_summaries (scan_id, website_id, p10_score, p50_score, p90_score, pct_pages_90plus, issues_by_severity, category_scores, top_fixes) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -232,8 +215,8 @@ async function insertIssue(scanId, websiteId, pageId, { ruleId, severity, title,
 }
 
 // ---------- one page job ----------
-async function fetchPageJob(scanId, site, item) {
-  const res = await fetchWithRedirects(item.url);
+async function fetchPageJob(scanId, site, item, robots, robotsText, withinBudget) {
+  const res = await fetchWithRedirects(item.url, {robots, localOrigin:new URL(site.root_url).origin});
   const ct = String(res.headers['content-type'] || '');
   const base = { id: null };
   if (res.error && !res.status) throw new Error(res.error);
@@ -319,7 +302,7 @@ async function fetchPageJob(scanId, site, item) {
   const sameOriginImgs = resources.filter(r => r.type === 'image' && !r.isThirdParty).slice(0, 15);
   let firstImgBytes = 0;
   for (const img of sameOriginImgs) {
-    try { const head = await fetchWithRedirects(img.url, { method: 'HEAD', maxHops: 3 }); const len = Number(head.headers['content-length'] || 0); img.bytes = len || null; if (len > 500_000 && firstImgBytes === 0) firstImgBytes = len; } catch { img.bytes = null; }
+    try { const head = await fetchWithRedirects(img.url, { method: 'HEAD', maxHops: 3, robots, localOrigin:new URL(site.root_url).origin }); const len = Number(head.headers['content-length'] || 0); img.bytes = len || null; if (len > 500_000 && firstImgBytes === 0) firstImgBytes = len; } catch { img.bytes = null; }
   }
   if (firstImgBytes > 500_000) lcpImageHeavy = true;
 
@@ -330,7 +313,7 @@ async function fetchPageJob(scanId, site, item) {
   // favicon probe (only seed page)
   let faviconStatus = 200;
   if (item.depth === 0) {
-    try { const iconHref = $('link[rel~="icon"]').attr('href'); const fr = await fetchWithRedirects(new URL(iconHref || '/favicon.ico', item.url).toString(), { method: 'HEAD' }); faviconStatus = fr.status; } catch { faviconStatus = 0; }
+    try { const iconHref = $('link[rel~="icon"]').attr('href'); const icon=new URL(iconHref || '/favicon.ico',item.url); if(icon.origin!==new URL(item.url).origin) throw Error('external icon'); const fr=await fetchWithRedirects(icon.href,{method:'HEAD',robots,localOrigin:new URL(site.root_url).origin}); faviconStatus = fr.status; } catch { faviconStatus = 0; }
   }
 
   // persist page
@@ -356,7 +339,10 @@ async function fetchPageJob(scanId, site, item) {
     thirdPartyBlocking, thirdPartyOrigins: [...thirdPartyOrigins], thirdPartyBytesRatio: 0,
     domNodeCount, faviconStatus, lcpImageHeavy, contentType: ct, mismatchedTags: 0,
   };
-  const findingsAll = evaluatePage(ctx);
+  const audit = await auditPage({url:item.url,html,status:res.status,headers:res.headers,httpVersion:res.httpVersion,timings:res.timings,
+    depth:item.depth,config:parseSiteConfig(site),imageBytes:resources.filter(r=>r.type==='image').map(r=>r.bytes),robotsText,withinBudget});
+  await run('INSERT INTO page_audits (page_id, measurements) VALUES (?,?)',[pageId, JSON.stringify(audit.measurements)]);
+  const findingsAll = [...evaluatePage(ctx).filter(f=>!audit.measuredRules.includes(f.ruleId)), ...audit.findings];
   const seenFp = new Set();
   const findings = findingsAll.filter(f => {
     const k = f.ruleId + '|' + JSON.stringify(f.detail || {}).slice(0, 300);
@@ -369,5 +355,5 @@ async function fetchPageJob(scanId, site, item) {
   emitScan(scanId, { type: 'page', url: item.url, status: res.status, ms: res.timings.totalMs, issues: findings.length });
 
   const pageRow = await (async () => { const rows = await query('SELECT * FROM pages WHERE id = ?', [pageId]); return rows[0]; })();
-  return { item, pageRow, textSample: text.slice(0, 20000), internalLinks, resourceCount: resources.length + 1 };
+  return { item, pageRow, facts:audit.facts, textSample: text.slice(0, 20000), internalLinks, resourceCount: resources.length + 1 };
 }

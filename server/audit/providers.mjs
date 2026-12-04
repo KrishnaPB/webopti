@@ -1,0 +1,41 @@
+// Normalize provider JSON at the boundary. Absent / null is never a score of zero.
+import {owned} from './common.mjs';
+import {addressFor} from './network.mjs';
+const number=x=>typeof x==='number' && Number.isFinite(x) && x>=0 ? x : null;
+export function fromLighthouse(lhr) {
+  if (!lhr || lhr.runtimeError || !lhr.audits) return null;
+  const metric=id=>number(lhr.audits[id]?.numericValue);
+  const score=id=>{const v=number(lhr.categories?.[id]?.score);return v===null?null:Math.round(v*100);};
+  const wasted=lhr.audits['unused-css-rules']?.details?.items;
+  return {source:'Lighthouse (PageSpeed Insights)',device:lhr.configSettings?.formFactor || 'mobile',capturedAt:lhr.fetchTime??null,
+    lcpMs:metric('largest-contentful-paint'),cls:metric('cumulative-layout-shift'),fcpMs:metric('first-contentful-paint'),
+    tbtMs:metric('total-blocking-time'),speedIndexMs:metric('speed-index'),performance:score('performance'),
+    accessibility:score('accessibility'),'best-practices':score('best-practices'),
+    unusedCssBytes:Array.isArray(wasted)?wasted.reduce((s,r)=>s+(number(r.wastedBytes)??0),0):null,
+    unusedJsBytes:Array.isArray(lhr.audits['unused-javascript']?.details?.items)?lhr.audits['unused-javascript'].details.items.reduce((s,r)=>s+(number(r.wastedBytes)??0),0):null,
+    consoleErrors:lhr.audits['errors-in-console']?.details?.items?.length??null};
+}
+export function fromCrux(record) {
+  if(!record?.metrics || record.key?.formFactor!=='PHONE' || !record.key?.url)return null;
+  const p=id=>{const v=record.metrics[id]?.percentiles?.p75;return v==null || v===''?null:number(Number(v));};
+  const data={source:'CrUX URL-level p75',device:'PHONE',period:record.collectionPeriod??null,
+    lcpMs:p('largest_contentful_paint'),cls:p('cumulative_layout_shift'),inpMs:p('interaction_to_next_paint')};
+  return [data.lcpMs,data.cls,data.inpMs].every(x=>x===null)?null:data;
+}
+export async function providers(raw,withinBudget,send=fetch) {
+  const u=new URL(raw);const result={lab:null,field:null,labStatus:'not configured',fieldStatus:'not configured'};
+  if(!owned(raw)||!withinBudget||u.protocol!=='https:'||u.search) return {...result,labStatus:'not requested',fieldStatus:'not requested'};
+  try{await addressFor(raw);}catch{return {...result,labStatus:'not public',fieldStatus:'not public'};}
+  async function get(endpoint,opts,parse) {
+    try{const r=await send(endpoint,{...opts,redirect:'error',signal:AbortSignal.timeout(55000)});
+      if(!r.ok)return [null,r.status===404?'no data':`provider HTTP ${r.status}`];const data=parse(await r.json());return [data,data?'measured':'no data'];
+    }catch{return [null,'provider unavailable'];}
+  }
+  await Promise.all([
+    (async()=>{if(!process.env.PSI_API_KEY)return;
+      const q=new URLSearchParams({url:raw,strategy:'mobile',key:process.env.PSI_API_KEY});for(const c of ['performance','accessibility','best-practices'])q.append('category',c);
+      [result.lab,result.labStatus]=await get(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${q}`,{},r=>fromLighthouse(r.lighthouseResult));})(),
+    (async()=>{if(!process.env.CRUX_API_KEY)return;
+      [result.field,result.fieldStatus]=await get('https://chromeuxreport.googleapis.com/v1/records:queryRecord',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':process.env.CRUX_API_KEY},body:JSON.stringify({url:raw,formFactor:'PHONE'})},r=>fromCrux(r.record));})()
+  ]);return result;
+}

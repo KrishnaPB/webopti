@@ -101,65 +101,15 @@ final class CrawlManager
         };
 
         // ---------- seeds: robots.txt + sitemaps ----------
-        $robots = Fetcher::fetch(self::joinUrl($root->url, '/robots.txt'), 'GET', 3);
-        $robotsStatus = $robots['status'];
-        $robotsBody = $robotsStatus === 200 ? $robots['body'] : '';
-
-        $sitemapUrls = [];
-        $sitemapSeeds = [];
-        if ($robotsBody !== '') {
-            if (preg_match_all('/^\s*sitemap:\s*(\S+)/im', $robotsBody, $m)) {
-                foreach ($m[1] as $sm) {
-                    $sitemapSeeds[] = trim($sm);
-                }
-            }
-        }
-        $sitemapSeeds[] = self::joinUrl($root->url, '/sitemap.xml');
-        // Subpath-rooted sites (e.g. /demo-site/) often keep their sitemap next to the app — try both.
-        $rootPath = rtrim((string) ($root->parts['path'] ?? '/'), '/');
-        if ($rootPath !== '') {
-            $sitemapSeeds[] = self::joinUrl($root->url, $rootPath . '/sitemap.xml');
-        }
-        $sitemapSeeds = array_values(array_unique($sitemapSeeds));
-        foreach ($sitemapSeeds as $sm) {
-            if (count($sitemapUrls) > 20000) {
-                break;
-            }
-            $r = Fetcher::fetch($sm, 'GET', 3);
-            if ($r['status'] !== 200) {
-                continue;
-            }
-            $body = $r['body'];
-            if (strlen($body) > 2 && ord($body[0]) === 0x1f && ord($body[1]) === 0x8b) {
-                $body = @gzdecode($body) ?: '';
-                if ($body === '') {
-                    continue;
-                }
-            }
-            $prev = libxml_use_internal_errors(true);
-            $xml = simplexml_load_string($body);
-            libxml_clear_errors();
-            libxml_use_internal_errors($prev);
-            if ($xml === false) {
-                continue;
-            }
-            $isIndex = $xml->getName() === 'sitemapindex';
-            $locs = [];
-            foreach ($xml->url ?? $xml->sitemap ?? [] as $node) {
-                $loc = trim((string) ($node->loc ?? ''));
-                if ($loc !== '') {
-                    $locs[] = $loc;
-                }
-            }
-            if ($isIndex) {
-                $sitemapSeeds = array_merge(array_slice($locs, 0, 50), []); // expand child sitemaps once
-                continue;
-            }
-            foreach ($locs as $loc) {
-                $sitemapUrls[] = $loc;
-            }
-        }
-        $sitemapUrls = array_values(array_unique($sitemapUrls));
+        $worker = new AuditWorker();
+        $discovery = $worker->request('discover', ['root' => $root->url]);
+        $robotsBody = $discovery['robotsText'];
+        $robotsStatus = $discovery['robotsStatus'];
+        $robotsPolicy = new RobotsPolicy($robotsBody);
+        $sitemapUrls = $discovery['urls'];
+        $blocked = [];
+        $facts = [];
+        $sampleLimit = max(0, min(50, (int) env('WEBOPTI_SAMPLE_PAGES', 3)));
 
         $siteIssues = [];
         $addSiteIssue = function (string $ruleId, string $severity, string $title, ?int $pageId, array $detail = []) use (&$siteIssues): void {
@@ -183,8 +133,7 @@ final class CrawlManager
         /** @var array<string,bool> $visited */
         $visited = [];
         $frontier = [];
-        $siteHostBare = preg_replace('/^www\./', '', $rootHost);
-        $enqueue = function (string $url, int $depth, string $via, ?string $parentUrl) use (&$frontier, &$visited, $maxDepth, $sameSite): void {
+        $enqueue = function (string $url, int $depth, string $via, ?string $parentUrl) use (&$frontier, &$visited, &$blocked, $robotsPolicy, $maxDepth, $sameSite): void {
             $n = UrlTools::normalize($url);
             if ($depth > $maxDepth) {
                 return;
@@ -200,6 +149,10 @@ final class CrawlManager
                 return;
             }
             $visited[$n['hash']] = true;
+            if (! $robotsPolicy->allows($n['normalized'])) {
+                if (count($blocked) < 50) { $blocked[] = $n['normalized']; }
+                return;
+            }
             $frontier[] = ['url' => $n['normalized'], 'hash' => $n['hash'], 'depth' => $depth, 'via' => $via, 'parentUrl' => $parentUrl];
         };
         $enqueue($root->url, 0, 'seed', null);
@@ -221,8 +174,8 @@ final class CrawlManager
             $i += count($batch); // advance by what we actually sliced — frontier grows while we crawl
             foreach ($batch as $item) {
                 try {
-                    $res = self::fetchAndPersistPage($scanId, $site, $item, $rootHost);
-                } catch (\Throwable $e) {
+                    $res = self::fetchAndPersistPage($scanId, $site, $item, $rootHost, $worker, $robotsBody, $robotsPolicy, $committed < $sampleLimit);
+                } catch (FetchFailure $e) {
                     logger()->warning('Page fetch failed', ['scan_id' => $scanId, 'reason' => $e->getMessage()]);
                     $failed++;
                     continue;
@@ -233,6 +186,7 @@ final class CrawlManager
                 $committed++;
                 $ok++;
                 $pages[] = $res['pageRow'];
+                $facts[] = array_intersect_key($res['pageRow'], array_flip(['id', 'url', 'http_status', 'indexability', 'final_url'])) + ['facts' => $res['facts'] ?? null];
                 $pageTexts[] = ['pageId' => $res['pageRow']['id'], 'url' => $res['pageRow']['url'], 'sha' => $res['pageRow']['content_sha256'] ?? null, 'text' => $res['textSample']];
                 $bytesTotal += (int) ($res['pageRow']['bytes'] ?? 0);
                 $requestsTotal += (int) $res['resourceCount'];
@@ -243,15 +197,8 @@ final class CrawlManager
             DB::table('scans')->where('id', $scanId)->update(['pages_committed' => $committed]);
         }
 
-        // ---------- exposed-files probe (loopback only, or explicitly enabled) ----------
-        if ($isPrivate || env('WEBOPTI_ALLOW_EXPOSED_PROBE') === '1') {
-            foreach (['/.env', '/.git/HEAD'] as $p) {
-                $r = Fetcher::fetch(self::joinUrl($root->url, $p), 'HEAD', 3);
-                if ($r['status'] === 200) {
-                    $addSiteIssue('SEC-024', 'critical', "Sensitive file exposed: {$p}", null, ['url' => $p, 'status' => 200]);
-                }
-            }
-        }
+        $extra = $worker->request('site', ['root' => $root->url, 'pages' => $facts, 'discovery' => $discovery, 'blocked' => $blocked]);
+        array_push($siteIssues, ...$extra['findings']);
 
         // ---------- HTTPS enforcement (https sites, non-loopback) ----------
         if (($root->parts['scheme'] ?? '') === 'https' && ! $isPrivate) {
@@ -280,15 +227,15 @@ final class CrawlManager
         if (! $committed && $failed) {
             throw new \RuntimeException('No pages could be audited. See the scan worker log.');
         }
-        self::aggregateAndFinalize($scanId, $site->id, $ok, $failed, $bytesTotal, $requestsTotal, $t0);
+        self::aggregateAndFinalize($scanId, $site->id, $ok, $failed, $bytesTotal, $requestsTotal, $t0, $extra['network']);
     }
 
     /** @return array{pageRow:array<string,mixed>, textSample:string, internalLinks:array<int,string>, resourceCount:int}|null */
-    private static function fetchAndPersistPage(int $scanId, object $site, array $item, string $siteHost): ?array
+    private static function fetchAndPersistPage(int $scanId, object $site, array $item, string $siteHost, AuditWorker $worker, string $robotsText, RobotsPolicy $robotsPolicy, bool $withinBudget): ?array
     {
-        $res = Fetcher::fetch($item['url']);
+        $res = Fetcher::fetch($item['url'], 'GET', 10, $robotsPolicy);
         if ($res['error'] && ! $res['redirectChain']) {
-            throw new \RuntimeException($res['error']);
+            throw new FetchFailure($res['error']);
         }
         $ct = strtolower($res['headers']['content-type'] ?? '');
         $chain = $res['redirectChain'];
@@ -354,7 +301,7 @@ final class CrawlManager
         // ---------- links & resources ----------
         $internalLinks = [];
         $linkRows = [];
-        $siteCfg = is_object($site->crawl_config) ? (array) $site->crawl_config : json_decode((string) $site->crawl_config, true) ?? [];
+        $siteCfg = is_object($site->crawl_config) ? (array) $site->crawl_config : (json_decode((string) $site->crawl_config, true) ?? []);
         $includeSubdomains = (bool) ($siteCfg['includeSubdomains'] ?? false);
         $rootBare = preg_replace('/^www\./', '', $siteHost);
         foreach ($parser->elements('a[href]') as $el) {
@@ -436,14 +383,15 @@ final class CrawlManager
         $lcpImageHeavy = false;
         $firstImgBytes = 0;
         $sampled = 0;
-        foreach ($resources as $r) {
+        foreach ($resources as $index => $r) {
+            if (! $robotsPolicy->allows($r['url'])) { continue; }
             if ($r['type'] !== 'image' || $r['is_third_party'] || $sampled >= 15) {
                 continue;
             }
-            $head = Fetcher::fetch($r['url'], 'HEAD', 3);
+            $head = Fetcher::fetch($r['url'], 'HEAD', 3, $robotsPolicy);
             $sampled++;
             $len = (int) ($head['headers']['content-length'] ?? 0);
-            $idx = count($resources) - count(array_filter($resources, fn ($x) => $x === $r)); // keep stable ref
+            $resources[$index]['bytes'] = $len ?: null;
             if ($len > 500_000 && $firstImgBytes === 0) {
                 $firstImgBytes = $len;
             }
@@ -466,8 +414,9 @@ final class CrawlManager
             $iconEl = $parser->elements('link[rel~="icon"]')[0] ?? null;
             $iconHref = $iconEl ? $parser->attr($iconEl, 'href') : null;
             $iconUrl = $iconHref ? self::resolveUrl($item['url'], $iconHref) : self::joinUrl($item['url'], '/favicon.ico');
-            $fr = Fetcher::fetch((string) $iconUrl, 'HEAD', 3);
-            $faviconStatus = $fr['status'];
+            if ($iconUrl && parse_url($iconUrl, PHP_URL_HOST) === $siteHost && $robotsPolicy->allows($iconUrl)) {
+                $faviconStatus = Fetcher::fetch($iconUrl, 'HEAD', 3, $robotsPolicy)['status'];
+            }
         }
 
         // ---------- persist page ----------
@@ -526,7 +475,16 @@ final class CrawlManager
             'domNodeCount' => $domNodeCount, 'faviconStatus' => $faviconStatus,
             'lcpImageHeavy' => $lcpImageHeavy, 'contentType' => $ct, 'mismatchedTags' => 0,
         ];
-        $findings = PageAuditor::evaluate($ctx);
+        $audit = $worker->request('page', [
+            'url' => $item['url'], 'depth' => $item['depth'], 'html' => $html, 'status' => $res['status'],
+            'headers' => array_intersect_key($res['headers'], array_flip(['link','cache-control','content-length','etag','last-modified','content-security-policy','transfer-encoding','www-authenticate','x-robots-tag'])),
+            'timings' => $res['timings'], 'httpVersion' => $res['httpVersion'] ?? null,
+            'imageBytes' => array_values(array_map(fn ($r) => $r['bytes'], array_filter($resources, fn ($r) => $r['type'] === 'image'))),
+            'config' => array_intersect_key($siteCfg, array_flip(['focusKeyword','focusKeywords','pwa'])),
+            'robotsText' => $robotsText, 'withinBudget' => $withinBudget,
+        ]);
+        DB::table('page_audits')->insert(['page_id' => $pageId, 'measurements' => json_encode($audit['measurements'])]);
+        $findings = array_merge(array_filter(PageAuditor::evaluate($ctx), fn ($f) => ! in_array($f['ruleId'], $audit['measuredRules'], true)), $audit['findings']);
         $seenFp = [];
         foreach ($findings as $f) {
             $key = $f['ruleId'] . '|' . mb_substr(json_encode($f['detail']), 0, 300);
@@ -544,7 +502,7 @@ final class CrawlManager
         $pageRow = (array) DB::table('pages')->where('id', $pageId)->first();
         $pageRow['redirect_chain'] = $chain;
         $pageRow['security_headers'] = $secHeaders;
-        return ['pageRow' => $pageRow, 'textSample' => mb_substr($text, 0, 20000), 'internalLinks' => $internalLinks, 'resourceCount' => count($resources) + 1];
+        return ['pageRow' => $pageRow, 'facts' => $audit['facts'], 'textSample' => mb_substr($text, 0, 20000), 'internalLinks' => $internalLinks, 'resourceCount' => count($resources) + 1];
     }
 
     /** Insert one issue + its recommendation (idempotent-ish: caller dedupes). */
@@ -575,7 +533,7 @@ final class CrawlManager
         ]);
     }
 
-    private static function aggregateAndFinalize(int $scanId, int $websiteId, int $ok, int $failed, int $bytesTotal, int $requestsTotal, float $t0): void
+    private static function aggregateAndFinalize(int $scanId, int $websiteId, int $ok, int $failed, int $bytesTotal, int $requestsTotal, float $t0, array $network): void
     {
         $all = DB::table('issues')->where('scan_id', $scanId)->get();
         $byPage = [];
@@ -627,6 +585,7 @@ final class CrawlManager
             'grade' => $grade,
             'pages_count' => count($pageRows),
             'summary_json' => json_encode([
+                'siteObservations' => $network,
                 'sevCount' => $sevCount,
                 'topFixes' => $topFixes,
                 'avgCat' => $avgCat,
@@ -663,43 +622,12 @@ final class CrawlManager
 
     private static function resolveUrl(string $base, string $relative): ?string
     {
-        $relative = trim($relative);
-        if ($relative === '') {
-            return null;
-        }
-        if (preg_match('#^https?://#i', $relative)) {
-            return $relative;
-        }
-        if (str_starts_with($relative, '//')) {
-            $scheme = parse_url($base, PHP_URL_SCHEME) ?: 'http';
-            return $scheme . ':' . $relative;
-        }
-        $parts = parse_url($base);
-        $scheme = $parts['scheme'] ?? 'http';
-        $host = $parts['host'] ?? 'localhost';
-        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
-        if (str_starts_with($relative, '/')) {
-            return "{$scheme}://{$host}{$port}{$relative}";
-        }
-        $dir = preg_replace('#/[^/]*$#', '/', $parts['path'] ?? '/') ?? '/';
-        $merged = $dir . $relative;
-        // collapse ./ and ../
-        $segments = [];
-        foreach (explode('/', $merged) as $seg) {
-            if ($seg === '.' || $seg === '') {
-                if ($seg === '.') {
-                    continue;
-                }
-                $segments[] = '';
-                continue;
-            }
-            if ($seg === '..') {
-                array_pop($segments);
-                continue;
-            }
-            $segments[] = $seg;
-        }
-        return "{$scheme}://{$host}{$port}" . implode('/', $segments);
+        if (trim($relative) === '') { return null; }
+        try {
+            $uri = \GuzzleHttp\Psr7\UriResolver::resolve(new \GuzzleHttp\Psr7\Uri($base), new \GuzzleHttp\Psr7\Uri(trim($relative)));
+            if (! in_array($uri->getScheme(), ['http','https'], true) || $uri->getUserInfo() !== '' || strlen((string) $uri) > 2048) { return null; }
+            return (string) $uri;
+        } catch (\InvalidArgumentException) { return null; }
     }
 
     private static function joinUrl(string $base, string $path): string

@@ -45,8 +45,8 @@ $$('a[data-view]').forEach(a => a.addEventListener('click', (e) => { e.preventDe
 init().catch(e => { console.error(e); toast('Failed to load WebOpti data: ' + e.message, true); });
 
 async function init() {
-  const health = await getJson('/api/v1/health').catch(() => ({ dialect: 'sqlite' }));
-  $('#envChip').textContent = health.dialect === 'mysql' ? 'mysql 8' : 'sqlite · local';
+  const health = await getJson('/api/v1/health').catch(() => ({ dialect: null }));
+  $('#envChip').textContent = health.dialect === 'mysql' ? 'mysql 8' : health.dialect === 'sqlite' ? 'sqlite · local' : 'database unknown';
 
   const { sites } = await getJson('/api/v1/sites');
   const demo = sites.find(s => (s.root_url || '').includes('/demo-site/')) || sites[0];
@@ -240,6 +240,12 @@ async function openDrawer(p) {
   $('#drawerIndex').textContent = `indexability: ${p.indexability} · depth ${p.depth} · ${p.word_count ?? '—'} words`;
   const dl = $('#drawerMetrics'); dl.textContent = '';
   const rows = [['Path', pathOf(p.url)], ['Fetched', p.fetched_at ? new Date(p.fetched_at).toLocaleString() : '—'], ['Title', p.title || '(missing)']];
+  const m = p.measurements;
+  if (m) {
+    rows.push(['Layout / axe', m.browser], ['Asset sampling', m.resources], ['Mobile Lighthouse lab', m.labStatus], ['Mobile CrUX field (p75)', m.fieldStatus]);
+    if (m.lab) rows.push(['Lab LCP / FCP / Speed Index', [m.lab.lcpMs,m.lab.fcpMs,m.lab.speedIndexMs].map(fmtMs).join(' / ')], ['Lab CLS', m.lab.cls ?? '—'], ['Lab TBT (not INP)', fmtMs(m.lab.tbtMs)]);
+    if (m.field) rows.push(['Field LCP / INP', [m.field.lcpMs,m.field.inpMs].map(fmtMs).join(' / ')], ['Field CLS', m.field.cls ?? '—']);
+  } else rows.push(['Extended measurements', 'Not recorded']);
   for (const [k, v] of rows) { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); }
   const list = $('#drawerIssues'); list.textContent = 'Loading…';
   $('#pageDrawer').classList.add('open'); $('#pageDrawer').setAttribute('aria-hidden', 'false');
@@ -372,7 +378,7 @@ async function loadRules() {
       row.innerHTML = `<span>${cat.replace('_', ' ')}</span><div class="rule-bar"><div class="rule-fill" style="width:${Math.round(100 * impl / total)}%"></div></div><span style="font-family:var(--mono);font-size:.68rem;text-align:right">${impl}/${total}</span>`;
       host.appendChild(row);
     }
-    $('#ruleCoverageSummary').textContent = `${data.implemented} of ${data.total} catalog rules implemented in this build. Unimplemented rules are tracked honestly — see the spec catalog (§7).`;
+    $('#ruleCoverageSummary').textContent = `${data.implemented} of ${data.total} catalog rules implemented in this build. A rule can be supported but not measured on this page. Open its page details for data sources.`;
   } catch (e) { $('#ruleCoverageSummary').textContent = 'Could not load rule catalog.'; }
   try {
     const { site } = await getJson(`/api/v1/sites/${state.siteId}`);
@@ -401,7 +407,7 @@ $('#rescanDemo').addEventListener('click', async function () {
         else if (evt.type === 'progress') { $('#scanPillText').textContent = `Crawling ${evt.committed}/${evt.budget}`; }
       } catch { /* keep-alive */ }
     };
-    es.onerror = () => { es.close(); btn.disabled = false; };
+    es.onerror = () => { $('#scanPillText').textContent = 'Reconnecting…'; }; // EventSource retries on EOF
   } catch (e) { toast('Could not start scan: ' + e.message, true); btn.disabled = false; }
 });
 $('#heroDismiss').addEventListener('click', () => { $('#heroStrip').hidden = true; });

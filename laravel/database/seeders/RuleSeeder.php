@@ -15,12 +15,9 @@ class RuleSeeder extends Seeder
 {
     public static function ensureSeeded(): void
     {
-        foreach (RuleCatalog::all() as [$id, $category, $name, $severity, $weight, $effort, $fixType, $implemented]) {
-            DB::statement(
-                'INSERT IGNORE INTO rules (id, category, name, severity, weight, effort, fix_type, implemented) VALUES (?,?,?,?,?,?,?,?)',
-                [$id, $category, $name, $severity, $weight, $effort, $fixType, $implemented]
-            );
-        }
+        $columns = ['id','category','name','severity','weight','effort','fix_type','implemented'];
+        $rows = array_map(fn ($rule) => array_combine($columns, $rule), RuleCatalog::all());
+        DB::table('rules')->upsert($rows, ['id'], array_slice($columns, 1));
     }
 
     public function run(): void

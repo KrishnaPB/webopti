@@ -210,3 +210,10 @@ CREATE TABLE IF NOT EXISTS scan_summaries (
 -- SELECT rule_id, COUNT(*) AS pages_affected,
 --        RANK() OVER (PARTITION BY category ORDER BY COUNT(*) DESC) AS rnk
 -- FROM issues WHERE scan_id = ? GROUP BY rule_id, category;
+
+-- Separate table so adding measured data is safe on existing installations.
+CREATE TABLE IF NOT EXISTS page_audits (
+  page_id BIGINT UNSIGNED PRIMARY KEY,
+  measurements JSON NOT NULL,
+  CONSTRAINT fk_audits_page FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

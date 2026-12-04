@@ -98,8 +98,9 @@ class ScanController extends Controller
         $q = trim((string) $request->query('q', ''));
         $status = trim((string) $request->query('status', ''));
         $query = DB::table('pages as p')
+            ->leftJoin('page_audits as a', 'a.page_id', '=', 'p.id')
             ->where('p.scan_id', $id)
-            ->select('p.id', 'p.url', 'p.path', 'p.depth', 'p.http_status', 'p.ttfb_ms', 'p.bytes', 'p.title', 'p.word_count', 'p.indexability', 'p.score_composite', 'p.fetched_at', DB::raw('(SELECT COUNT(*) FROM issues i WHERE i.page_id = p.id) AS issue_count'))
+            ->select('p.id', 'p.url', 'p.path', 'p.depth', 'p.http_status', 'p.ttfb_ms', 'p.bytes', 'p.title', 'p.word_count', 'p.indexability', 'p.score_composite', 'p.fetched_at', 'a.measurements', DB::raw('(SELECT COUNT(*) FROM issues i WHERE i.page_id = p.id) AS issue_count'))
             ->orderBy('p.depth')->orderBy('p.url')
             ->limit(500);
         if ($q !== '') {
@@ -108,7 +109,10 @@ class ScanController extends Controller
         if ($status !== '' && ctype_digit($status)) {
             $query->where('p.http_status', (int) $status);
         }
-        return response()->json(['pages' => $query->get()]);
+        return response()->json(['pages' => $query->get()->map(function ($p) {
+            $p->measurements = $p->measurements ? json_decode($p->measurements, true) : null;
+            return $p;
+        })]);
     }
 
     public function issues(Request $request, int $id): JsonResponse

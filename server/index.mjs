@@ -1,6 +1,7 @@
 // WebOpti — zero-dependency HTTP server (Node 22): dashboard, REST API, SSE, demo site.
 // Production target: Laravel 13 + MySQL 8 (see docs/DEPLOY_MYSQL.md). This runtime mirrors it.
 import http from 'node:http';
+import {registerBundledDemo} from './audit/network.mjs';
 import { readFile, copyFile } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
 import { extname, join, normalize, dirname } from 'node:path';
@@ -92,7 +93,7 @@ async function api(req, res, url) {
   if (parts.length === 5 && parts[2] === 'sites' && parts[4] === 'scans' && req.method === 'POST') {
     const body = await readJsonBody(req).catch(() => ({}));
     const { scanId } = await startScan(Number(parts[3]), { trigger: 'api', maxPages: body.maxPages });
-    return J(202, { scan_id: scanId }), true;
+    return J(202, { scan_id: scanId, scanId }), true;
   }
 
   const scanId = parts.length >= 4 && parts[2] === 'scans' ? Number(parts[3]) : null;
@@ -122,13 +123,13 @@ async function api(req, res, url) {
     const u = new URL(req.url, 'http://x');
     const q = u.searchParams.get('q') || '', status = u.searchParams.get('status') || '';
     let sql = `SELECT id, url, path, depth, http_status, ttfb_ms, bytes, title, word_count, indexability, score_composite, fetched_at,
-      (SELECT COUNT(*) FROM issues i WHERE i.page_id = pages.id) AS issue_count
+      (SELECT COUNT(*) FROM issues i WHERE i.page_id = pages.id) AS issue_count, (SELECT measurements FROM page_audits a WHERE a.page_id = pages.id) AS measurements
       FROM pages WHERE scan_id = ?`;
     const args = [scanId];
     if (q) { sql += ' AND (url LIKE ? OR title LIKE ?)'; args.push(`%${q}%`, `%${q}%`); }
     if (status) { sql += ' AND http_status = ?'; args.push(Number(status)); }
     sql += ' ORDER BY depth, url LIMIT 500';
-    return J(200, { pages: await query(sql, args) }), true;
+    return J(200, { pages: (await query(sql, args)).map(p=>({...p,measurements:safeJson(p.measurements)})) }), true;
   }
 
   // /api/v1/scans/:id/issues  + PATCH /api/v1/scans/:id/issues/:issueId
@@ -278,5 +279,6 @@ try { await copyFile(join(ROOT, 'node_modules', 'echarts', 'dist', 'echarts.min.
 const server = http.createServer(handler);
 server.listen(PORT, HOST, () => {
   console.log(`WebOpti listening on http://${HOST}:${PORT}  (dialect=${dialect}, origin=${APP_ORIGIN})`);
+  if (SEED_DEMO) registerBundledDemo(APP_ORIGIN);
   if (SEED_DEMO) seedDemo().catch(e => console.error('[seed] failed', e));
 });

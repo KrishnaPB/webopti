@@ -19,7 +19,7 @@ final class Fetcher
     private const MAX_REDIRECT_HOPS = 10;
 
     /** @return array<string,mixed> */
-    public static function fetch(string $url, string $method = 'GET', int $maxHops = self::MAX_REDIRECT_HOPS): array
+    public static function fetch(string $url, string $method = 'GET', int $maxHops = self::MAX_REDIRECT_HOPS, ?RobotsPolicy $robots = null): array
     {
         $current = $url;
         $chain = [];
@@ -27,8 +27,10 @@ final class Fetcher
 
         for ($hop = 0; $hop <= $maxHops; $hop++) {
             $t0 = microtime(true);
+            $pin = FetchAddress::pin($current);
+            if ($pin === null || ($robots && ! $robots->allows($current))) { return self::failure($current, $chain, 'Target outside crawl policy', 0); }
             $ch = curl_init($current);
-            $headers = [];
+            $body = '';
             $responseHeaders = [];
             $setCookies = [];
             curl_setopt_array($ch, [
@@ -36,7 +38,13 @@ final class Fetcher
                 CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
                 CURLOPT_NOBODY => $method === 'HEAD',
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_HEADER => true,
+                CURLOPT_HEADER => false,
+                CURLOPT_PROXY => '',
+                CURLOPT_RESOLVE => $pin,
+                CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$body): int {
+                    if (strlen($body) + strlen($chunk) > 5 * 1024 * 1024) { return 0; }
+                    $body .= $chunk; return strlen($chunk);
+                },
                 CURLOPT_FOLLOWLOCATION => false,
                 CURLOPT_TIMEOUT => 20,
                 CURLOPT_CONNECTTIMEOUT => 8,
@@ -73,8 +81,6 @@ final class Fetcher
                 return self::failure($current, $chain, $err !== '' ? $err : 'fetch failed', $ms);
             }
 
-            $headerSize = (int) ($info['header_size'] ?? 0);
-            $body = substr((string) $raw, $headerSize);
             $status = (int) ($info['http_code'] ?? 0);
 
             $timings = [
@@ -93,6 +99,10 @@ final class Fetcher
                 if (isset($seen[$target])) {
                     return self::failure($current, $chain, 'redirect loop detected', $ms);
                 }
+                if ($hop === $maxHops || parse_url($target, PHP_URL_HOST) !== parse_url($url, PHP_URL_HOST)
+                    || parse_url($url, PHP_URL_PORT) !== parse_url($target, PHP_URL_PORT) || ($robots && ! $robots->allows($target))) {
+                    return array_merge(self::failure($target, $chain, 'Redirect not followed', $ms), ['status' => $status, 'headers' => $responseHeaders]);
+                }
                 $current = $target;
                 continue;
             }
@@ -107,7 +117,8 @@ final class Fetcher
                 'finalUrl' => $current,
                 'redirectChain' => $chain,
                 'timings' => $timings,
-                'rawBytes' => strlen($body),
+                'rawBytes' => (int) ($info['size_download'] ?? strlen($body)),
+                'httpVersion' => ($info['http_version'] ?? 0) === CURL_HTTP_VERSION_1_1 ? '1.1' : null,
                 'compression' => $compression,
                 'error' => null,
             ];
@@ -135,19 +146,9 @@ final class Fetcher
 
     private static function resolveRedirect(string $base, string $location): string
     {
-        $location = trim($location);
-        if (preg_match('#^https?://#i', $location)) {
-            return $location;
-        }
-        $baseParts = parse_url($base);
-        $scheme = $baseParts['scheme'] ?? 'http';
-        $host = $baseParts['host'] ?? 'localhost';
-        $port = isset($baseParts['port']) ? ':' . $baseParts['port'] : '';
-        if (str_starts_with($location, '/')) {
-            return $scheme . '://' . $host . $port . $location;
-        }
-        $dir = preg_replace('#/[^/]*$#', '/', $baseParts['path'] ?? '/') ?? '/';
-        return $scheme . '://' . $host . $port . $dir . $location;
+        try {
+            return (string) \GuzzleHttp\Psr7\UriResolver::resolve(new \GuzzleHttp\Psr7\Uri($base), new \GuzzleHttp\Psr7\Uri(trim($location)));
+        } catch (\Throwable) { return $base; }
     }
 
     /** @param array<string,string> $headers */

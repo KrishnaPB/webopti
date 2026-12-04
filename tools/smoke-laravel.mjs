@@ -16,6 +16,7 @@ const id = demo.latest_scan.id;
 const { scan } = await api(`scans/${id}`);
 assert.equal(scan.status, 'completed'); assert.equal(Number(scan.pages_failed), 0); assert(scan.pages_count >= 5); assert(scan.score_composite >= 0 && scan.score_composite <= 100);
 const pages = (await api(`scans/${id}/pages`)).pages;
+assert.equal(pages.find(p=>Number(p.depth)===0).measurements.browser,'measured');
 const issues = (await api(`scans/${id}/issues`)).issues;
 assert.equal(pages.length, scan.pages_count);
 assert(issues.some(i => i.rule_id === 'TECH-002' && pages.find(p => p.id === i.page_id)?.http_status === 404));

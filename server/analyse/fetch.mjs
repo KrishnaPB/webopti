@@ -2,17 +2,19 @@
 import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
+import {addressFor,permitted} from '../audit/network.mjs';
 
 const MAX_BODY = 5 * 1024 * 1024;
 const TIMEOUT_MS = Number(process.env.SCAN_FETCH_TIMEOUT_MS || 30000);
 
-function requestOnce(url, method = 'GET') {
+async function requestOnce(url, method, localOrigin) {
+  const pin = await addressFor(url, localOrigin);
   return new Promise((resolve, reject) => {
     const started = process.hrtime.bigint();
     let firstByteAt = null, dnsMs = null, tcpMs = null, tlsMs = null, connectStart = null;
     const mod = url.startsWith('https:') ? https : http;
     const req = mod.request(url, {
-      method,
+      method, agent:false, autoSelectFamily:false, family:pin.family, lookup:(_,opts,callback)=>callback(null,pin.address,pin.family),
       headers: {
         'User-Agent': process.env.SCAN_USER_AGENT || 'WebOptiBot/1.0 (+https://github.com/KrishnaPB/webopti)',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -35,11 +37,12 @@ function requestOnce(url, method = 'GET') {
         const enc = String(res.headers['content-encoding'] || 'identity').toLowerCase();
         let body = raw;
         try {
-          if (enc.includes('br')) body = zlib.brotliDecompressSync(raw);
-          else if (enc.includes('gzip')) body = zlib.gunzipSync(raw);
-          else if (enc.includes('deflate')) body = zlib.inflateSync(raw);
+          if (enc.includes('br')) body = zlib.brotliDecompressSync(raw,{maxOutputLength:MAX_BODY});
+          else if (enc.includes('gzip')) body = zlib.gunzipSync(raw,{maxOutputLength:MAX_BODY});
+          else if (enc.includes('deflate')) body = zlib.inflateSync(raw,{maxOutputLength:MAX_BODY});
         } catch { /* keep raw */ }
         resolve({
+          httpVersion: res.httpVersion,
           status: res.statusCode || 0,
           headers: res.headers,
           setCookies: res.headers['set-cookie'] || [],
@@ -68,11 +71,12 @@ function requestOnce(url, method = 'GET') {
 }
 
 /** Follow redirects manually, recording the chain. Never follows non-http(s). */
-export async function fetchWithRedirects(rawUrl, { maxHops = 10, method = 'GET' } = {}) {
+export async function fetchWithRedirects(rawUrl, { maxHops = 10, method = 'GET', robots=null, localOrigin=null } = {}) {
   let url = rawUrl;
   const chain = [];
   for (let hop = 0; hop <= maxHops; hop++) {
-    const res = await requestOnce(url, method);
+    if (!permitted(robots,url)) throw Error('Disallowed by robots.txt');
+    const res = await requestOnce(url, method, localOrigin);
     const location = res.headers.location;
     const isRedirect = res.status >= 300 && res.status < 400 && location;
     chain.push({ url, status: res.status, location: location || null, ms: res.timings.ttfbMs, server: res.headers.server || null });
@@ -81,6 +85,7 @@ export async function fetchWithRedirects(rawUrl, { maxHops = 10, method = 'GET' 
     let next;
     try { next = new URL(location, url); } catch { return { ...res, finalUrl: url, redirectChain: chain }; }
     if (!/^https?:$/.test(next.protocol)) return { ...res, finalUrl: url, redirectChain: chain, error: 'non-http redirect target refused' };
+    if(next.origin!==new URL(rawUrl).origin || hop===maxHops || !permitted(robots,next.href)) return {...res, finalUrl:next.href, redirectChain:chain};
     url = next.toString();
   }
   return { status: 0, headers: {}, setCookies: [], rawBytes: 0, body: Buffer.from(''), compression: 'unknown', timings: {}, finalUrl: url, redirectChain: chain, error: 'too many redirects' };
