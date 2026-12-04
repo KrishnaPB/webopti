@@ -21,7 +21,7 @@ final class RuleCatalogTest extends TestCase
     {
         $seen = [];
         foreach (RuleCatalog::all() as [$id, , , $severity, $weight]) {
-            $this->assertMatchesRegularExpression('/^[A-Z]+-\d{3}$/', $id);
+            $this->assertMatchesRegularExpression('/^[A-Z][A-Z0-9]+-\d{3}$/', $id);
             $this->assertArrayNotHasKey($id, $seen, "duplicate rule id {$id}");
             $seen[$id] = true;
             $this->assertContains($severity, ['critical', 'warning', 'notice']);

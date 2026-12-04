@@ -43,8 +43,7 @@ final class ScoringTest extends TestCase
         $p50 = Scoring::percentile($values, 0.5);
         $p90 = Scoring::percentile($values, 0.9);
         $this->assertSame(0, Scoring::percentile([], 0.5)); // documented: empty → 0
-        $this->assertLessThanOrEqual($p50, $p90);
-        $this->assertLessThanOrEqual($p10, $p50);
+        $this->assertSame([20, 60, 100], [$p10, $p50, $p90]);
     }
 
     public function test_rank_top_fixes_limits_to_eight(): void
