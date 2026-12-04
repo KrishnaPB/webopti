@@ -3,6 +3,9 @@ on:
   pull_request:
   push:
     branches: [main]
+defaults:
+  run:
+    shell: bash
 permissions:
   contents: read
 jobs:
@@ -31,6 +34,7 @@ jobs:
       WEBOPTI_ALLOW_PRIVATE: '1'
       WEBOPTI_AUDIT_ORIGINS: http://127.0.0.1:8080
       WEBOPTI_FIXTURE_BROWSER: '1'
+      WEBOPTI_LHR_DIR: /tmp/webopti-ci-lighthouse
       WEBOPTI_SAMPLE_PAGES: '1'
       CHROME_BIN: /usr/bin/google-chrome
     steps:
@@ -45,7 +49,10 @@ jobs:
           extensions: curl, dom, mbstring, zip, simplexml, pdo_mysql, pcntl
           tools: composer:v2
           coverage: none
-      - run: npm ci && npm test
+      - name: Install Node dependencies and test rules and Chromium
+        run: |
+          npm ci --no-audit --no-fund 2>&1 | tee "$RUNNER_TEMP/npm.log"
+          npm test 2>&1 | tee "$RUNNER_TEMP/node-test.log"
         env:
           DB_CONNECTION: sqlite
       - name: Install PHP dependencies
@@ -77,13 +84,18 @@ jobs:
           curl --retry 15 --retry-all-errors --retry-delay 1 -fsS "$APP_URL/api/v1/health"
           curl -fsS "$APP_URL/demo-site/" -o "$RUNNER_TEMP/demo-home.html"
           grep -qi 'Acme Widgets' "$RUNNER_TEMP/demo-home.html" || { echo 'Fixture homepage did not render'; exit 1; }
+          node ../tools/measure-demo.mjs
           php artisan webopti:demo
           cd ..
           node tools/smoke-laravel.mjs
       - name: Failure diagnostics
         if: failure()
         run: |
-          for file in "$RUNNER_TEMP/composer.log" "$RUNNER_TEMP/php-check.log" "$RUNNER_TEMP/smoke.log" laravel/storage/logs/audit-worker.log; do
+          if test -f "$RUNNER_TEMP/node-test.log"; then
+            awk '/^not ok/{n=16} n {print; n--}' "$RUNNER_TEMP/node-test.log" | tr '\n' ' ' | head -c 3000 | sed 's/^/::notice title=Failing Node tests::/'
+            echo
+          fi
+          for file in "$RUNNER_TEMP/npm.log" "$RUNNER_TEMP/composer.log" "$RUNNER_TEMP/php-check.log" "$RUNNER_TEMP/smoke.log" laravel/storage/logs/audit-worker.log; do
             if test -f "$file"; then
               summary=$(tail -22 "$file" | tr '\n' ' ' | cut -c1-3000)
               echo "::notice title=$(basename "$file")::$summary"

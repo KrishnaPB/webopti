@@ -16,12 +16,15 @@ const id = demo.latest_scan.id;
 const { scan } = await api(`scans/${id}`);
 assert.equal(scan.status, 'completed'); assert.equal(Number(scan.pages_failed), 0);  assert(scan.score_composite >= 0 && scan.score_composite <= 100);
 const pages = (await api(`scans/${id}/pages`)).pages;
-assert.equal(pages.find(p=>Number(p.depth)===0).measurements.browser,'measured');
+const home = pages.find(p=>Number(p.depth)===0);
+assert.equal(home.measurements.browser,'measured');
+assert.equal(home.measurements.lab?.source,'Lighthouse (local report)'); assert(home.measurements.lab.lcpMs>0);
+assert.equal(home.measurements.field,null, 'CrUX must not invent field data for a loopback site');
 assert(pages.length >= 5, 'Demo fixture pages/status/title: '+JSON.stringify(pages.map(p=>[p.path,p.http_status,p.title,p.word_count])));
 const issues = (await api(`scans/${id}/issues`)).issues;
 assert.equal(pages.length, scan.pages_count);
 assert(issues.some(i => i.rule_id === 'TECH-002' && pages.find(p => p.id === i.page_id)?.http_status === 404));
-assert(issues.some(i => i.rule_id === 'CONTENT-007'));
+assert(issues.some(i => i.rule_id === 'TECH-032' && /dup[12]\.html$/.test(i.page_url)), 'byte-identical demo pages must trigger exact duplicate detection');
 assert((await api(`scans/${id}/issues/${issues[0].id}`)).issue.recommendation?.fix_title);
 const tmp = await mkdtemp(join(tmpdir(), 'webopti-smoke-'));
 const browser = await puppeteer.launch({executablePath: process.env.CHROME_BIN, headless:true, args:['--no-sandbox','--disable-dev-shm-usage']}); // trusted fixture only

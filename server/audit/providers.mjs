@@ -1,13 +1,14 @@
 // Normalize provider JSON at the boundary. Absent / null is never a score of zero.
 import {owned} from './common.mjs';
+import {localLab} from './lighthouse-file.mjs';
 import {addressFor} from './network.mjs';
 const number=x=>typeof x==='number' && Number.isFinite(x) && x>=0 ? x : null;
-export function fromLighthouse(lhr) {
+export function fromLighthouse(lhr,source='Lighthouse (PageSpeed Insights)') {
   if (!lhr || lhr.runtimeError || !lhr.audits) return null;
   const metric=id=>number(lhr.audits[id]?.numericValue);
   const score=id=>{const v=number(lhr.categories?.[id]?.score);return v===null?null:Math.round(v*100);};
   const wasted=lhr.audits['unused-css-rules']?.details?.items;
-  return {source:'Lighthouse (PageSpeed Insights)',device:lhr.configSettings?.formFactor || 'mobile',capturedAt:lhr.fetchTime??null,
+  return {source,device:lhr.configSettings?.formFactor || 'mobile',capturedAt:lhr.fetchTime??null,
     lcpMs:metric('largest-contentful-paint'),cls:metric('cumulative-layout-shift'),fcpMs:metric('first-contentful-paint'),
     tbtMs:metric('total-blocking-time'),speedIndexMs:metric('speed-index'),performance:score('performance'),
     accessibility:score('accessibility'),'best-practices':score('best-practices'),
@@ -24,7 +25,10 @@ export function fromCrux(record) {
 }
 export async function providers(raw,withinBudget,send=fetch) {
   const u=new URL(raw);const result={lab:null,field:null,labStatus:'not configured',fieldStatus:'not configured'};
-  if(!owned(raw)||!withinBudget||u.protocol!=='https:'||u.search) return {...result,labStatus:'not requested',fieldStatus:'not requested'};
+  if(!owned(raw)||!withinBudget)return {...result,labStatus:'not requested',fieldStatus:'not requested'};
+  const local=await localLab(raw,process.env.WEBOPTI_LHR_DIR);
+  if(local){result.lab=fromLighthouse(local,'Lighthouse (local report)');result.labStatus=result.lab?'measured (local)':'no data';}
+  if(u.protocol!=='https:'||u.search)return {...result,fieldStatus:'not requested'};
   try{await addressFor(raw);}catch{return {...result,labStatus:'not public',fieldStatus:'not public'};}
   async function get(endpoint,opts,parse) {
     try{const r=await send(endpoint,{...opts,redirect:'error',signal:AbortSignal.timeout(55000)});
@@ -32,7 +36,7 @@ export async function providers(raw,withinBudget,send=fetch) {
     }catch{return [null,'provider unavailable'];}
   }
   await Promise.all([
-    (async()=>{if(!process.env.PSI_API_KEY)return;
+    (async()=>{if(result.lab||!process.env.PSI_API_KEY)return;
       const q=new URLSearchParams({url:raw,strategy:'mobile',key:process.env.PSI_API_KEY});for(const c of ['performance','accessibility','best-practices'])q.append('category',c);
       [result.lab,result.labStatus]=await get(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${q}`,{},r=>fromLighthouse(r.lighthouseResult));})(),
     (async()=>{if(!process.env.CRUX_API_KEY)return;

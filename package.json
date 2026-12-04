@@ -39,5 +39,8 @@
   "private": true,
   "engines": {
     "node": ">=22.5.0"
+  },
+  "devDependencies": {
+    "lighthouse": "^12.8.2"
   }
 }

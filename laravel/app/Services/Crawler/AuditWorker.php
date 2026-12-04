@@ -13,7 +13,7 @@ final class AuditWorker
         $env = [];
         foreach (['PATH', 'HOME', 'SystemRoot', 'LD_LIBRARY_PATH', 'CHROME_BIN', 'WEBOPTI_FIXTURE_BROWSER',
             'WEBOPTI_AUDIT_ORIGINS', 'WEBOPTI_ALLOW_PRIVATE', 'WEBOPTI_EXTERNAL_LINKS', 'WEBOPTI_DNS',
-            'WEBOPTI_SPELLCHECK', 'PSI_API_KEY', 'CRUX_API_KEY'] as $key) {
+            'WEBOPTI_SPELLCHECK', 'WEBOPTI_LHR_DIR', 'PSI_API_KEY', 'CRUX_API_KEY'] as $key) {
             if (($value = env($key)) !== null) {
                 $env[$key] = (string) $value;
             }
