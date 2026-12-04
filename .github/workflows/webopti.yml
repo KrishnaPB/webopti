@@ -31,8 +31,8 @@ jobs:
       WEBOPTI_ALLOW_PRIVATE: '1'
       CHROME_BIN: /usr/bin/google-chrome
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
@@ -45,17 +45,23 @@ jobs:
       - run: npm ci && npm test
         env:
           DB_CONNECTION: sqlite
-      - name: Install and test the PHP application
+      - name: Install PHP dependencies
         working-directory: laravel
         run: |
           cp .env.example .env
-          composer install --no-interaction --prefer-dist
+          composer install --no-interaction --prefer-dist 2>&1 | tee "$RUNNER_TEMP/composer.log"
+      - name: Boot, migrate, seed and run PHPUnit
+        working-directory: laravel
+        run: |
+          set -o pipefail
+          exec > >(tee "$RUNNER_TEMP/php-check.log") 2>&1
           find app bootstrap config database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
           php artisan key:generate
           php artisan migrate --force --seed
           composer test
       - name: Crawl, queue, browser and exports against MySQL
         run: |
+          exec > >(tee "$RUNNER_TEMP/smoke.log") 2>&1
           cd laravel
           PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8080 --no-reload > "$RUNNER_TEMP/webopti-server.log" 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
@@ -65,4 +71,11 @@ jobs:
           node tools/smoke-laravel.mjs
       - name: Failure diagnostics
         if: failure()
-        run: tail -100 laravel/storage/logs/laravel.log "$RUNNER_TEMP/webopti-server.log" || true
+        run: |
+          for file in "$RUNNER_TEMP/composer.log" "$RUNNER_TEMP/php-check.log" "$RUNNER_TEMP/smoke.log"; do
+            if test -f "$file"; then
+              summary=$(tail -22 "$file" | tr '\n' ' ' | cut -c1-3000)
+              echo "::notice title=$(basename "$file")::$summary"
+            fi
+          done
+          tail -80 laravel/storage/logs/laravel.log "$RUNNER_TEMP/webopti-server.log" || true
