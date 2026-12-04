@@ -1,9 +1,6 @@
 # Deploying WebOpti against MySQL 8
 
-The committed runtime speaks to MySQL 8 through `mysql2` behind the same
-`query()`/`run()` helpers used for SQLite — no code changes are required.
-(The Laravel 13 + MySQL 8 production variant from the spec is a separate,
-not-yet-written port; see the honesty notice in README.md.)
+This guide covers the **Node reference edition's `mysql2` adapter**. For the Laravel application, use [the Laravel setup](../laravel/README.md) and `php artisan migrate --seed` instead. Laravel CI runs MySQL 8.4; the Node integration test uses SQLite.
 
 ## 1. Create the database and user
 
@@ -22,7 +19,7 @@ mysql -h 127.0.0.1 -u webopti -p webopti < database/schema.mysql8.sql
 
 The DDL creates every table the app needs (`websites`, `scans`, `pages`,
 `page_contents`, `page_resources`, `links`, `rules`, `issues`, `recommendations`,
-`scan_summaries`, plus indexes) using InnoDB + utf8mb4. It is the authoritative
+`scan_summaries`, `page_audits`, plus indexes) using InnoDB + utf8mb4. It is the authoritative
 production schema; `schema.sqlite.sql` is a syntax-adjusted mirror for local use.
 
 ## 3. Point the app at MySQL
@@ -40,7 +37,7 @@ SEED_DEMO=false npm start
 
 `initSchema()` is a no-op under MySQL (DDL is applied by step 2, by design — the
 app never mutates production schema at boot). The 211-rule catalog sync is
-written with `INSERT IGNORE` and is safe to run on every boot.
+an idempotent upsert and is safe to run on every boot.
 
 ## 4. Verify
 
@@ -49,15 +46,12 @@ curl -s localhost:8080/api/v1/health
 # {"ok":true,"dialect":"mysql", ...}
 
 curl -s localhost:8080/api/v1/rules | jq '{total, implemented}'
-# { "total": 211, "implemented": 140 }
+# { "total": 211, "implemented": 211 }
 ```
 
 ## Notes
 
-- **MariaDB 10.6+** works as a drop-in for this schema *except* features used
-  only by MySQL 8 (none are required at runtime); per the spec, MySQL 8.0/8.4 LTS
-  is the supported target. `utf8mb4_0900_ai_ci` collation is MySQL-specific —
-  under MariaDB substitute `utf8mb4_unicode_ci` when applying the DDL.
+- **Supported database:** MySQL 8 with `utf8mb4_0900_ai_ci`. MariaDB is not a tested drop-in.
 - **Connection pool**: tuned via `DB_POOL` (default 10).
 - **Security**: put the app behind TLS (HSTS is emitted by the app itself);
   never expose `WEBOPTI_ALLOW_PRIVATE=1` on a public instance; it exists so the

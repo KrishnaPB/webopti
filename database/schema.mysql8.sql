@@ -9,7 +9,7 @@
 CREATE DATABASE IF NOT EXISTS webopti CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE webopti;
 
-CREATE TABLE websites (
+CREATE TABLE IF NOT EXISTS websites (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name             VARCHAR(255) NOT NULL,
   root_url         VARCHAR(2048) NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE websites (
   KEY ix_site_domain (domain)
 ) ENGINE=InnoDB;
 
-CREATE TABLE scans (
+CREATE TABLE IF NOT EXISTS scans (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   website_id       BIGINT UNSIGNED NOT NULL,
   type             ENUM('full','sitemap_only','list','delta') NOT NULL DEFAULT 'full',
@@ -55,7 +55,7 @@ CREATE TABLE scans (
   CONSTRAINT chk_composite CHECK (score_composite BETWEEN 0 AND 100)
 ) ENGINE=InnoDB;
 
-CREATE TABLE pages (
+CREATE TABLE IF NOT EXISTS pages (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   scan_id          BIGINT UNSIGNED NOT NULL,
   website_id       BIGINT UNSIGNED NOT NULL,
@@ -96,14 +96,14 @@ CREATE TABLE pages (
   CONSTRAINT fk_pages_website FOREIGN KEY (website_id) REFERENCES websites(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE page_contents (
+CREATE TABLE IF NOT EXISTS page_contents (
   page_id BIGINT UNSIGNED PRIMARY KEY,
   text_content MEDIUMTEXT NOT NULL,
   FULLTEXT KEY ft_page_text (text_content),
   CONSTRAINT fk_contents_page FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE page_resources (
+CREATE TABLE IF NOT EXISTS page_resources (
   id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   page_id       BIGINT UNSIGNED NOT NULL,
   url           VARCHAR(2048) NOT NULL,
@@ -116,7 +116,7 @@ CREATE TABLE page_resources (
   CONSTRAINT fk_res_page FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE links (
+CREATE TABLE IF NOT EXISTS links (
   id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   scan_id      BIGINT UNSIGNED NOT NULL,
   from_page_id BIGINT UNSIGNED NOT NULL,
@@ -131,7 +131,7 @@ CREATE TABLE links (
   CONSTRAINT fk_links_page FOREIGN KEY (from_page_id) REFERENCES pages(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE rules (                     -- catalog seeded from database/rules.seed.sql (228 checks)
+CREATE TABLE IF NOT EXISTS rules (                     -- catalog seeded from database/rules.seed.sql (211 checks)
   id             VARCHAR(16) PRIMARY KEY, -- e.g. PERF-001
   category       ENUM('technical','onpage','performance','security','accessibility','best_practices','content','mobile') NOT NULL,
   name           VARCHAR(255) NOT NULL,
@@ -144,7 +144,7 @@ CREATE TABLE rules (                     -- catalog seeded from database/rules.s
   KEY ix_rules_cat (category, severity)
 ) ENGINE=InnoDB;
 
-CREATE TABLE issues (
+CREATE TABLE IF NOT EXISTS issues (
   id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   scan_id         BIGINT UNSIGNED NOT NULL,
   page_id         BIGINT UNSIGNED NULL,   -- NULL = site-level finding
@@ -166,7 +166,7 @@ CREATE TABLE issues (
   CONSTRAINT fk_issues_rule  FOREIGN KEY (rule_id)  REFERENCES rules(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE recommendations (
+CREATE TABLE IF NOT EXISTS recommendations (
   id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   issue_id      BIGINT UNSIGNED NOT NULL,
   fix_title     VARCHAR(512) NOT NULL,
@@ -181,7 +181,7 @@ CREATE TABLE recommendations (
   CONSTRAINT fk_rec_issue FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE scan_summaries (
+CREATE TABLE IF NOT EXISTS scan_summaries (
   scan_id        BIGINT UNSIGNED PRIMARY KEY,
   website_id     BIGINT UNSIGNED NOT NULL,
   p10_score      TINYINT UNSIGNED NULL,
@@ -210,3 +210,10 @@ CREATE TABLE scan_summaries (
 -- SELECT rule_id, COUNT(*) AS pages_affected,
 --        RANK() OVER (PARTITION BY category ORDER BY COUNT(*) DESC) AS rnk
 -- FROM issues WHERE scan_id = ? GROUP BY rule_id, category;
+
+-- Separate table so adding measured data is safe on existing installations.
+CREATE TABLE IF NOT EXISTS page_audits (
+  page_id BIGINT UNSIGNED PRIMARY KEY,
+  measurements JSON NOT NULL,
+  CONSTRAINT fk_audits_page FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

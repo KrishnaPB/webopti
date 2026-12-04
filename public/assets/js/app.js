@@ -2,7 +2,7 @@
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? '');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 
 const state = {
   siteId: null, scanId: null, scan: null, summary: null,
@@ -15,7 +15,7 @@ const fmtBytes = (b) => b == null ? '—' : b >= 1048576 ? (b / 1048576).toFixed
 const fmtMs = (ms) => ms == null ? '—' : ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : Math.round(ms) + ' ms';
 const scoreClass = (s) => s == null ? '' : s < 70 ? 'score-bad' : s < 90 ? 'score-mid' : 'score-good';
 const statusClass = (s) => s >= 500 ? 's5' : s >= 400 ? 's4' : s >= 300 ? 's3' : 's2';
-const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return esc(u); } };
+const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return String(u ?? ''); } };
 
 function toast(msg, isErr = false) {
   const el = document.createElement('div');
@@ -32,7 +32,14 @@ async function getJson(url, opts) {
 }
 
 /* ─────────────────── view switching ─────────────────── */
+function toggleNav(open) {
+  $('#siteNav').classList.toggle('mobile-open', open);
+  $('#navToggle').setAttribute('aria-expanded', String(open));
+}
+$('#navToggle').addEventListener('click', () => toggleNav($('#navToggle').getAttribute('aria-expanded') !== 'true'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
 function setView(name) {
+  toggleNav(false);
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   $$('.nav-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
   document.querySelectorAll('a[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === name));
@@ -45,14 +52,14 @@ $$('a[data-view]').forEach(a => a.addEventListener('click', (e) => { e.preventDe
 init().catch(e => { console.error(e); toast('Failed to load WebOpti data: ' + e.message, true); });
 
 async function init() {
-  const health = await getJson('/api/v1/health').catch(() => ({ dialect: 'sqlite' }));
-  $('#envChip').textContent = health.dialect === 'mysql' ? 'mysql 8' : 'sqlite · local';
+  const health = await getJson('/api/v1/health').catch(() => ({ dialect: null }));
+  $('#envChip').textContent = health.dialect === 'mysql' ? 'mysql 8' : health.dialect === 'sqlite' ? 'sqlite · local' : 'database unknown';
 
   const { sites } = await getJson('/api/v1/sites');
   const demo = sites.find(s => (s.root_url || '').includes('/demo-site/')) || sites[0];
   if (!demo) { toast('No sites yet', true); return; }
   state.siteId = demo.id;
-  $('#crumbTitle').textContent = demo.name;
+  $('#crumbTitle').textContent = $('#scoreSite').textContent = demo.name;
 
   const latest = demo.latest_scan;
   if (latest) { state.scanId = latest.id; }
@@ -71,15 +78,23 @@ async function loadScan() {
   await loadIssues();
 
   // crumb + nav
-  $('#crumbSub').textContent = `scan #${scan.id} · ${scan.status}${scan.pages_count != null ? ` · ${scan.pages_count} pages` : ''}`;
+  $('#crumbSub').textContent = `scan #${scan.id} · ${scan.status}${scan.pages_count != null ? ` · ${scan.pages_count} pages` : ''}${state.summary?.scope ? ` · ${state.summary.scope}` : ''}`;
   $('#navPages').textContent = state.pages.length;
-  $('#navIssues').textContent = Object.values(issue_counts || {}).reduce((a, b) => a + b, 0) || '0';
+  $('#navIssues').textContent = Object.values(issue_counts || {}).reduce((a, b) => a + Number(b), 0) || '0';
 
-  // re-point report links at this scan
-  $$('#view-reports a[href*="/scans/"], #view-reports a[href*="/scan/"]').forEach(a => {
-    a.href = a.getAttribute('href').replace(/\/scans\/\d+/, `/scans/${state.scanId}`).replace(/\/scan\/\d+/, `/scan/${state.scanId}`);
+  // No stale scan-1 downloads before hydration, including when the database is empty.
+  $$('#view-reports [data-report-path]').forEach(a => {
+    a.href = a.dataset.reportPath.replace('{id}', String(scan.id));
+    a.removeAttribute('aria-disabled');
   });
 
+  const base = window.location.origin + '/api/v1';
+  $('#scanApiExamples').textContent = `curl -fsS '${base}/scans/${scan.id}' | jq '.scan.score_composite'
+
+curl -X POST '${base}/sites/${state.siteId}/scans' -H 'Content-Type: application/json' -d '{"maxPages": 500}'
+
+# Use the scanId returned by POST to follow that new scan.
+curl -N "${base}/scans/$SCAN_ID/events"`;
   renderKpis(scan, issue_counts);
   renderCategoryBars(scan);
   renderDonut(issue_counts);
@@ -93,6 +108,7 @@ async function loadScan() {
     $('#heroText').textContent = `${scan.pages_count} pages · composite ${scan.score_composite}/100 (grade ${scan.grade}) · ${state.summary?.durationMs ? (state.summary.durationMs / 1000).toFixed(1) + 's' : ''}`;
   }
   state.lastSeenScanId = state.scanId;
+  document.body.dataset.scanId = String(scan.id);
 }
 
 async function loadIssues() {
@@ -106,7 +122,7 @@ function animateNumber(el, target, suffix = '') {
   const from = 0;
   function frame(t) {
     const p = Math.min(1, (t - t0) / dur), ease = 1 - Math.pow(2, -8 * p);
-    el.textContent = Math.round(from + (target - from) * ease) + suffix;
+    el.textContent = (p === 1 ? target : Math.round(from + (target - from) * ease)) + suffix;
     if (p < 1) requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -117,8 +133,8 @@ function renderKpis(scan, issueCounts) {
   animateNumber($('#kpiWarn'), issueCounts?.warning ?? 0);
   animateNumber($('#kpiNotice'), issueCounts?.notice ?? 0);
   $('#kpiPagesSub').textContent = `${fmtBytes(scan.bytes_total)} transferred · ${scan.requests_total ?? '—'} requests`;
-  const composite = scan.score_composite ?? 0;
-  $('#gaugeNum').textContent = composite;
+  const composite = scan.score_composite;
+  $('#gaugeNum').textContent = composite ?? '—';
   const C = 2 * Math.PI * 52;
   requestAnimationFrame(() => { $('#gaugeArc').style.strokeDashoffset = String(C * (1 - composite / 100)); });
   const chip = $('#gradeChip');
@@ -130,12 +146,12 @@ function renderCategoryBars(scan) {
   const cats = [['performance', 'Performance'], ['technical', 'Technical SEO'], ['onpage', 'On-page SEO'], ['security', 'Security'], ['accessibility', 'Accessibility'], ['best_practices', 'Best practices'], ['content', 'Content'], ['mobile', 'Mobile']];
   const host = $('#categoryBars'); host.textContent = '';
   for (const [key, label] of cats) {
-    const v = scan['score_' + key] ?? 0;
+    const v = scan['score_' + key];
     const row = document.createElement('div'); row.className = 'cat-row';
     const name = document.createElement('div'); name.className = 'cat-name'; name.textContent = label;
     const bar = document.createElement('div'); bar.className = 'cat-bar';
     const fill = document.createElement('div'); fill.className = 'cat-fill' + (v < 60 ? ' bad' : v < 80 ? ' warn' : '');
-    const val = document.createElement('div'); val.className = 'cat-val'; val.textContent = v;
+    const val = document.createElement('div'); val.className = 'cat-val'; val.textContent = v ?? '—';
     bar.appendChild(fill); row.append(name, bar, val); host.appendChild(row);
     requestAnimationFrame(() => { fill.style.width = v + '%'; });
   }
@@ -240,6 +256,13 @@ async function openDrawer(p) {
   $('#drawerIndex').textContent = `indexability: ${p.indexability} · depth ${p.depth} · ${p.word_count ?? '—'} words`;
   const dl = $('#drawerMetrics'); dl.textContent = '';
   const rows = [['Path', pathOf(p.url)], ['Fetched', p.fetched_at ? new Date(p.fetched_at).toLocaleString() : '—'], ['Title', p.title || '(missing)']];
+  const m = p.measurements;
+  if (m) {
+    rows.push(['Layout / axe', m.browser], ['Asset sampling', m.resources], ['Mobile Lighthouse lab', m.labStatus], ['Mobile CrUX field (p75)', m.fieldStatus]);
+    if (m.axe) rows.push(['axe-core ' + m.axe.version, `${m.axe.violations.length} violated rules · ${m.axe.needsReview.length} require review`]);
+    if (m.lab) rows.push(['Lab source / captured', [m.lab.source,m.lab.device,m.lab.capturedAt].filter(Boolean).join(' · ')], ['Lab LCP / FCP / Speed Index', [m.lab.lcpMs,m.lab.fcpMs,m.lab.speedIndexMs].map(fmtMs).join(' / ')], ['Lab CLS', m.lab.cls ?? '—'], ['Lab TBT (not INP)', fmtMs(m.lab.tbtMs)]);
+    if (m.field) rows.push(['Field LCP / INP', [m.field.lcpMs,m.field.inpMs].map(fmtMs).join(' / ')], ['Field CLS', m.field.cls ?? '—']);
+  } else rows.push(['Extended measurements', 'Not recorded']);
   for (const [k, v] of rows) { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); }
   const list = $('#drawerIssues'); list.textContent = 'Loading…';
   $('#pageDrawer').classList.add('open'); $('#pageDrawer').setAttribute('aria-hidden', 'false');
@@ -372,7 +395,7 @@ async function loadRules() {
       row.innerHTML = `<span>${cat.replace('_', ' ')}</span><div class="rule-bar"><div class="rule-fill" style="width:${Math.round(100 * impl / total)}%"></div></div><span style="font-family:var(--mono);font-size:.68rem;text-align:right">${impl}/${total}</span>`;
       host.appendChild(row);
     }
-    $('#ruleCoverageSummary').textContent = `${data.implemented} of ${data.total} catalog rules implemented in this build. Unimplemented rules are tracked honestly — see the spec catalog (§7).`;
+    $('#ruleCoverageSummary').textContent = `${data.implemented} of ${data.total} catalog rules implemented in this build. A rule can be supported but not measured on this page. Open its page details for data sources.`;
   } catch (e) { $('#ruleCoverageSummary').textContent = 'Could not load rule catalog.'; }
   try {
     const { site } = await getJson(`/api/v1/sites/${state.siteId}`);
@@ -382,6 +405,7 @@ async function loadRules() {
 
 /* ─────────────────── rescan demo + SSE ─────────────────── */
 $('#rescanDemo').addEventListener('click', async function () {
+  toggleNav(false);
   const btn = this; btn.disabled = true;
   try {
     const { scanId } = await getJson(`/api/v1/sites/${state.siteId}/scans`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -401,7 +425,7 @@ $('#rescanDemo').addEventListener('click', async function () {
         else if (evt.type === 'progress') { $('#scanPillText').textContent = `Crawling ${evt.committed}/${evt.budget}`; }
       } catch { /* keep-alive */ }
     };
-    es.onerror = () => { es.close(); btn.disabled = false; };
+    es.onerror = () => { $('#scanPillText').textContent = 'Reconnecting…'; }; // EventSource retries on EOF
   } catch (e) { toast('Could not start scan: ' + e.message, true); btn.disabled = false; }
 });
 $('#heroDismiss').addEventListener('click', () => { $('#heroStrip').hidden = true; });

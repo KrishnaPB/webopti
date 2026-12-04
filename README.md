@@ -1,31 +1,23 @@
 # WebOpti — Website Optimization Platform
 
-WebOpti crawls **every page** of a website, audits it against a 211-rule catalog
+WebOpti crawls the reachable pages of an authorized website within its configured budget, audits it against a 211-rule catalog
 (performance, technical SEO, on-page SEO, security, accessibility, best
 practices, content, mobile), scores each page and the site, and ships a
 prioritized, apply-ready **Optimization Pack** — fix snippets for Nginx /
 Apache / Laravel / HTML / shell, plus suggested `sitemap.xml`, `robots.txt`,
 `_headers` and security configuration.
 
-> **Honesty notice (read first).** This repository was built in a sandbox with
-> **no PHP runtime and no MySQL server**, so the runnable implementation is a
-> **Node 22 edition**: the same architecture and data model, persisted on
-> **SQLite by default** (zero setup) or **MySQL 8** via `DB_CONNECTION=mysql`
-> (production path, schema provided). The build prompt targets **Laravel 13 +
-> MySQL 8** and remains the reference spec: see
-> [`docs/webopti-comprehensive-prompt.md`](docs/webopti-comprehensive-prompt.md).
-> A line-by-line Laravel 13 port has **not** been built yet. Numbers shown in
-> the UI are real outputs of the crawler — never placeholders, never mocked.
-> Where a metric cannot be measured in this build (e.g. lab Core Web Vitals),
-> the limitation is stated in the UI (Settings → Transparency) instead of faked.
+**Two editions:** the [Laravel 13 / PHP 8.3 / MySQL 8 application](laravel/README.md) and the Node 22 reference at this directory root (SQLite by default). They share the 211-rule catalog, fix guidance and extended audit engine. [CI](.github/workflows/webopti.yml) exercises the Laravel stack against MySQL 8.4, including a browser-driven scan and exports. The Node fixture suite uses SQLite.
 
-## Quickstart
+**Evidence matters:** an implemented rule does not mean it was measured on every page. The dashboard and exports distinguish HTML risk indicators, Chromium/axe observations, Lighthouse lab data and CrUX field p75. Unavailable measurements stay unavailable. See [audit evidence and configuration](docs/AUDIT_EVIDENCE.md).
+
+## Quickstart (Node reference)
 
 ```bash
-npm install
+npm ci
 npm start                 # http://localhost:8080  (seeds + scans the bundled demo site)
-npm test                  # 15 tests: unit + end-to-end fixture crawl
-npm run scan -- scan http://127.0.0.1:8080/demo-site/ --max-pages 50   # CLI
+npm test                  # rule, provider, integration and fixture crawl tests
+WEBOPTI_ALLOW_PRIVATE=1 npm run scan -- scan http://127.0.0.1:8080/demo-site/ --max-pages 50   # local demo only
 ```
 
 Open http://localhost:8080 — the dashboard shows the seeded **Acme Widgets**
@@ -39,16 +31,17 @@ Environment flags:
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | listen address |
 | `DB_CONNECTION` | `sqlite` | `sqlite` (file at `database/webopti.sqlite`, override with `DB_SQLITE_PATH`) or `mysql` (MySQL 8, see `docs/DEPLOY_MYSQL.md`) |
 | `SEED_DEMO` | `true` | seed + scan the bundled demo site on boot |
-| `WEBOPTI_ALLOW_PRIVATE` | unset | allow scans of private/loopback hosts (required for the demo) |
+| `WEBOPTI_ALLOW_PRIVATE` | unset | allow loopback fixtures for local testing only (the Node server recognizes its own bundled demo) |
+| `WEBOPTI_AUDIT_ORIGINS` | unset | exact, operator-authorized origins for full crawls and optional observation drivers; other public sites receive a homepage snapshot |
 | `WEBOPTI_COLLAPSE_INDEX` | unset | set `0` to stop collapsing `/index.html` → `/` during URL normalization |
 | `SCAN_MAX_PAGES_HARD` | `10000` | absolute crawl budget ceiling |
 
 ## What it does
 
 - **Site-wide crawl** — robots.txt + XML sitemap seeds, breadth-first from the
-  homepage, same-host (or `+subdomains` via `crawl_config`), fragment/tracking-param
+  homepage, same-origin (start a separate scan for each authorized subdomain), fragment/tracking-param
   normalization, `/index.html` collapsing, redirect-loop detection, configurable
-  `maxPages`, `maxDepth`, `concurrency`, `respectRobots`. Redirects are recorded
+  `maxPages` and `maxDepth`. Robots exclusions are always honored. Redirects are recorded
   as 301/302 rows, never double-counted as content pages.
 - **Every page analyzed** — status, TTFB (DNS/TCP/TLS split), transfer weight,
   compression, word count, DOM size, title/meta/OG/canonical/hreflang, headings,
@@ -61,7 +54,7 @@ Environment flags:
   Deterministic and reproducible — no randomness.
 - **Fixes, not just findings** — every implemented rule maps to a curated fix
   (effort/impact/snippets per stack). The **Optimization Pack** ZIP contains the
-  README prioritized by penalty weight, `fixes/NN-rule.md` per rule, `issues.json`,
+  README prioritized by penalty weight, `fixes/NN-rule.md` per rule, `issues.json`, `measurements.json`,
   `sitemap-suggested.xml`, `robots-suggested.txt`, `_headers`, `nginx-security.conf`,
   `.htaccess`.
 - **Reports** — printable HTML (browser → PDF), CSV (all findings), raw JSON,
@@ -74,7 +67,7 @@ Environment flags:
 ## Repo layout
 
 ```
-server/            zero-dependency Node 22 HTTP app (API + SSE + static)
+server/            Node 22 HTTP app (API + SSE + static)
   analyse/         catalog.mjs (211 rules), rules-page.mjs, rules-site.mjs, fixes.mjs, fetch.mjs
   scan.mjs         crawl → audit → persist orchestrator (EventSource bus)
   report.mjs       printable report + store-mode ZIP builder (Optimization Pack)
@@ -83,6 +76,9 @@ public/            dashboard (vanilla JS + ECharts) + bundled demo site
 database/          schema.sqlite.sql (local)  ·  schema.mysql8.sql (production DDL)
 docs/              the build spec + deployment notes
 test/              node:test suites — unit + a full end-to-end fixture crawl
+laravel/           Laravel 13 + PHP 8.3 + MySQL 8 app (see laravel/README.md)
+server/audit/      shared rule evaluators, discovery, layout and measurement drivers
+shared/            single catalog and fix data used in both editions
 ```
 
 ## Deploying against MySQL 8
@@ -92,23 +88,13 @@ database, apply `database/schema.mysql8.sql`, set `DB_CONNECTION=mysql` +
 `DB_HOST/DB_USER/DB_PASS/DB_NAME`, start the app — the 211-rule catalog syncs
 itself idempotently on boot/scan.
 
-## Known limitations (honest list)
+## Verification and limits
 
-- **Not Lighthouse.** Performance/CWV-ish numbers are deterministic heuristics
-  from measured TTFB, byte budgets and blocking-resource counts. Point
-  `PSI_API_KEY`/a Lighthouse sidecar at the same URLs for Google-grade lab data.
-- **No axe-core yet.** Contrast/tap-target checks need layout — requires headless
-  Chromium; not bundled.
-- **No TLS cert inspection** — Node's `fetch` hides the certificate. Terminate
-  TLS upstream or use the PSI driver to cover it.
-- **Catalog: 211 of the spec's ~228 enumerated checks** — the spec's own list
-  enumerates exactly 211 unique IDs; 140 are implemented today, the rest are
-  tracked honestly as `implemented=0` (returned by `/api/v1/rules` and shown in
-  Settings → Rule coverage).
-- **Nuxt/Lighthouse/CI badge** — spec §17 items are documented in the prompt but
-  not part of this build.
-- The Laravel 13 codebase from the spec **has not been written** — see the
-  honesty notice above.
+- Run `npm test` at the root. The real layout/axe test runs when `CHROME_BIN` is set; it is explicitly skipped without Chrome. PHP unit tests are `composer test` in `laravel/`.
+- The Laravel [integration workflow](.github/workflows/webopti.yml) verifies the demo scan, database queue, live progress, dashboard, CSV/JSON/HTML reports and ZIP downloads against PHP 8.3 / MySQL 8.4. This is a fixture test, not a production load test.
+- All **211 rules** have evaluators; **183 curated fix types** cover them. Rule availability depends on the page, crawl sample, operator consent and configured drivers. URLs not visited are not declared broken. Suggestions are not applied automatically.
+- Layout checks are made against a script-free snapshot. Full Lighthouse runs and real-user metrics are separate paths. No live external PSI/CrUX calls are made in CI. See [AUDIT_EVIDENCE.md](docs/AUDIT_EVIDENCE.md).
+- Run the service behind trusted access; an unauthenticated multi-tenant SaaS, payments and scheduled alerts are outside this edition.
 
 ## License
 

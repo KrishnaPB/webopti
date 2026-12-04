@@ -1,6 +1,7 @@
 // WebOpti — zero-dependency HTTP server (Node 22): dashboard, REST API, SSE, demo site.
 // Production target: Laravel 13 + MySQL 8 (see docs/DEPLOY_MYSQL.md). This runtime mirrors it.
 import http from 'node:http';
+import {registerBundledDemo} from './audit/network.mjs';
 import { readFile, copyFile } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
 import { extname, join, normalize, dirname } from 'node:path';
@@ -92,7 +93,7 @@ async function api(req, res, url) {
   if (parts.length === 5 && parts[2] === 'sites' && parts[4] === 'scans' && req.method === 'POST') {
     const body = await readJsonBody(req).catch(() => ({}));
     const { scanId } = await startScan(Number(parts[3]), { trigger: 'api', maxPages: body.maxPages });
-    return J(202, { scan_id: scanId }), true;
+    return J(202, { scan_id: scanId, scanId }), true;
   }
 
   const scanId = parts.length >= 4 && parts[2] === 'scans' ? Number(parts[3]) : null;
@@ -122,13 +123,13 @@ async function api(req, res, url) {
     const u = new URL(req.url, 'http://x');
     const q = u.searchParams.get('q') || '', status = u.searchParams.get('status') || '';
     let sql = `SELECT id, url, path, depth, http_status, ttfb_ms, bytes, title, word_count, indexability, score_composite, fetched_at,
-      (SELECT COUNT(*) FROM issues i WHERE i.page_id = pages.id) AS issue_count
+      (SELECT COUNT(*) FROM issues i WHERE i.page_id = pages.id) AS issue_count, (SELECT measurements FROM page_audits a WHERE a.page_id = pages.id) AS measurements
       FROM pages WHERE scan_id = ?`;
     const args = [scanId];
     if (q) { sql += ' AND (url LIKE ? OR title LIKE ?)'; args.push(`%${q}%`, `%${q}%`); }
     if (status) { sql += ' AND http_status = ?'; args.push(Number(status)); }
     sql += ' ORDER BY depth, url LIMIT 500';
-    return J(200, { pages: await query(sql, args) }), true;
+    return J(200, { pages: (await query(sql, args)).map(p=>({...p,measurements:safeJson(p.measurements)})) }), true;
   }
 
   // /api/v1/scans/:id/issues  + PATCH /api/v1/scans/:id/issues/:issueId
@@ -167,7 +168,7 @@ async function api(req, res, url) {
   if (scanId && parts.length === 5 && /^report\.(csv|json)$/.test(parts[4])) {
     const fmt = parts[4].split('.')[1];
     const issues = await query('SELECT i.*, p.url AS page_url FROM issues i LEFT JOIN pages p ON p.id = i.page_id WHERE i.scan_id = ? ORDER BY i.severity, i.category', [scanId]);
-    if (fmt === 'json') return J(200, { issues, generated_at: nowIso() }, { 'Content-Disposition': `attachment; filename="webopti-scan-${scanId}.json"` }), true;
+    if (fmt === 'json') return J(200, { scan_id:scanId, issues, pages:await pageMeasurements(scanId), generated_at: nowIso() }, { 'Content-Disposition': `attachment; filename="webopti-scan-${scanId}.json"` }), true;
     const csv = ['rule_id,severity,category,title,page_url,status'].concat(issues.map(i => [i.rule_id, i.severity, i.category, csvEsc(i.title), csvEsc(i.page_url || 'site-wide'), i.status].join(','))).join('\n');
     return sendText(res, 200, csv, 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="webopti-scan-${scanId}.csv"` }), true;
   }
@@ -181,7 +182,7 @@ async function api(req, res, url) {
     const pages = await query('SELECT * FROM pages WHERE scan_id = ?', [scanId]);
     const recs = await query('SELECT r.* FROM recommendations r JOIN issues i ON i.id = r.issue_id WHERE i.scan_id = ?', [scanId]);
     const recsByIssue = new Map(recs.map(r => [r.issue_id, r]));
-    const zip = buildOptimizationPack({ site, scan, issues, recsByIssue, pages });
+    const zip = buildOptimizationPack({ site, scan, issues, recsByIssue, pages, measurements:await pageMeasurements(scanId) });
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="webopti-optimization-pack-${scanId}.zip"`, 'Content-Length': zip.length, ...STRICT_HEADERS });
     return res.end(zip), true;
   }
@@ -189,6 +190,10 @@ async function api(req, res, url) {
   return false;
 }
 const safeJson = (s, raw = false) => { try { return JSON.parse(s); } catch { return raw ? null : s; } };
+async function pageMeasurements(id) {
+  const rows=await query('SELECT p.url, a.measurements FROM pages p LEFT JOIN page_audits a ON a.page_id=p.id WHERE p.scan_id=? ORDER BY p.id',[id]);
+  return rows.map(p=>({...p,measurements:safeJson(p.measurements)}));
+}
 const csvEsc = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
 
 // ---------- demo helpers ----------
@@ -278,5 +283,6 @@ try { await copyFile(join(ROOT, 'node_modules', 'echarts', 'dist', 'echarts.min.
 const server = http.createServer(handler);
 server.listen(PORT, HOST, () => {
   console.log(`WebOpti listening on http://${HOST}:${PORT}  (dialect=${dialect}, origin=${APP_ORIGIN})`);
+  if (SEED_DEMO) registerBundledDemo(APP_ORIGIN);
   if (SEED_DEMO) seedDemo().catch(e => console.error('[seed] failed', e));
 });

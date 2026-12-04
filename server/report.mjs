@@ -1,4 +1,5 @@
 // Report builders: printable HTML report + Optimization Pack ZIP (store-mode, CRC32).
+import { rankFixes } from './audit/ranking.mjs';
 import { esc } from './util.mjs';
 
 // ---------- CRC32 + store-mode ZIP ----------
@@ -38,22 +39,25 @@ export function zipStore(entries) {
 }
 
 // ---------- Optimization Pack ----------
-export function buildOptimizationPack({ site, scan, issues, recsByIssue, pages }) {
+export function buildOptimizationPack({ site, scan, issues, recsByIssue, pages, measurements=[] }) {
   const grade = scan.grade || '—';
   const sevCount = countSev(issues);
   const uniqueRules = new Map();
   for (const it of issues) if (!uniqueRules.has(it.rule_id)) uniqueRules.set(it.rule_id, []);
   for (const it of issues) uniqueRules.get(it.rule_id).push(it);
 
+  const ranked = rankFixes(issues, Infinity);
   const entries = [];
-  entries.push({ name: 'README.md', data: packReadme({ site, scan, sevCount, grade, uniqueRules }) });
+  entries.push({ name: 'README.md', data: packReadme({ site, scan, sevCount, grade, ranked }) });
+  entries.push({name:'measurements.json',data:JSON.stringify(measurements,null,2)});
   entries.push({ name: 'issues.json', data: JSON.stringify(issues.map(serializeIssue), null, 2) });
 
   let i = 0;
-  for (const [ruleId, list] of [...uniqueRules.entries()].sort((a, b) => sevRank(a[0], b[0], issues))) {
+  for (const {ruleId,severity} of ranked) {
+    const list = uniqueRules.get(ruleId);
     i++;
     const rec = recsByIssue.get(list[0].id);
-    const sev = list[0].severity.toUpperCase();
+    const sev = severity.toUpperCase();
     const slug = ruleId.toLowerCase();
     const md = [
       `# ${ruleId} — ${list[0].title}`,
@@ -70,7 +74,7 @@ export function buildOptimizationPack({ site, scan, issues, recsByIssue, pages }
       `## Applicable pages`,
       ...list.slice(0, 50).map(x => `- ${x.page_url || 'site-wide'}${x.severity === 'critical' ? ' ⚠️' : ''}`),
       ``,
-      rec?.snippets_json ? snippetsToMd(JSON.parse(rec.snippets_json)) : (rec?.snippet ? '## Suggested fix\n```\n' + rec.snippet + '\n```' : ''),
+      rec?.snippets_json ? snippetsToMd(typeof rec.snippets_json === 'string' ? JSON.parse(rec.snippets_json) : rec.snippets_json) : (rec?.snippet ? '## Suggested fix\n```\n' + rec.snippet + '\n```' : ''),
       ``,
     ].join('\n');
     entries.push({ name: `fixes/${String(i).padStart(2, '0')}-${slug}.md`, data: md });
@@ -118,7 +122,7 @@ const HTACCESS_SNIPPET = `# WebOpti security + performance defaults (.htaccess)
 `;
 
 const countSev = (issues) => issues.reduce((a, i) => { a[i.severity] = (a[i.severity] || 0) + 1; return a; }, { critical: 0, warning: 0, notice: 0 });
-const sevRank = (a, b, issues) => { const order = { critical: 0, warning: 1, notice: 2 }; const sa = order[issues.find(i => i.rule_id === a)?.severity] ?? 1; const sb = order[issues.find(i => i.rule_id === b)?.severity] ?? 1; return sa - sb; };
+
 const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
 
 function serializeIssue(it) { const { detail, ...rest } = it; let d = null; try { d = typeof detail === 'string' ? JSON.parse(detail) : detail; } catch {} return { ...rest, detail: d }; }
@@ -134,13 +138,13 @@ function snippetsToMd(snippets) {
 
 function buildSitemap(urls, rootUrl) {
   const origin = originOf(rootUrl);
-  const today = new Date().toISOString().slice(0, 10);
+
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    urls.map(u => `  <url><loc>${esc(u)}</loc><lastmod>${today}</lastmod></url>`).join('\n') + `\n</urlset>\n`;
+    urls.map(u => `  <url><loc>${esc(u)}</loc></url>`).join('\n') + `\n</urlset>\n`;
 }
 
-function packReadme({ site, scan, sevCount, grade, uniqueRules }) {
-  const top = [...uniqueRules.entries()].slice(0, 10);
+function packReadme({ site, scan, sevCount, grade, ranked }) {
+
   return `# WebOpti — Optimization Pack
 ## ${site.name} (${site.root_url})
 Scan #${scan.id} · Grade **${grade}** · Composite score **${scan.score_composite ?? '—'}** / 100
@@ -153,16 +157,16 @@ Scan #${scan.id} · Grade **${grade}** · Composite score **${scan.score_composi
 
 Pages audited: ${scan.pages_count ?? '—'}
 
-## How to use this pack
-1. Work through \`fixes/\` in numbered order (critical → notice, highest penalty first).
-2. Apply the web-server snippets (\`_headers\`, \`nginx-security.conf\`, \`.htaccess\`).
-3. Ship the suggested \`sitemap-suggested.xml\` and \`robots-suggested.txt\`.
-4. Re-run the scan — WebOpti verifies fixes automatically and closes resolved issues.
+## Highest-priority fixes
+${ranked.slice(0,10).map((r,i)=>`${i+1}. ${r.ruleId} — ${r.name} (${r.count} findings; aggregate penalty ${r.penalty.toFixed(1)})`).join('\n') || 'No findings in this scan.'}
 
-## AI-era honesty note
-All findings are measured from the crawl of your site. Lighthouse-grade lab metrics
-run when the PSI API key is configured (or the Node Lighthouse sidecar is deployed);
-otherwise WebOpti reports its deterministic heuristic performance score.
+## How to use this pack
+1. Work through \`fixes/\` in numbered order (highest aggregate penalty first).
+2. Review and stage-test the relevant web-server snippets (\`_headers\`, \`nginx-security.conf\`, \`.htaccess\`).
+3. Merge the suggestions with your existing crawl policy; do not blindly replace it: \`sitemap-suggested.xml\` and \`robots-suggested.txt\`.
+4. Re-run the scan and compare the observed findings.
+
+See measurements.json for per-page data sources, unavailable observations and the difference between Lighthouse lab data and CrUX field p75. Lab TBT is not field INP.
 `;
 }
 
@@ -180,9 +184,9 @@ export function buildReportHtml({ site, scan, issues, pages, summary, recsByIssu
 .stat b{display:block;font-size:1.5rem}
 table{border-collapse:collapse;width:100%;font-size:.8rem}th,td{border-bottom:1px solid #e7e5e4;padding:.4rem .5rem;text-align:left}
 .sev-critical td:first-child{color:#dc2626;font-weight:700}.sev-warning td:first-child{color:#d97706;font-weight:700}.sev-notice td:first-child{color:#0284c7}
-@media print{.noprint{display:none}}</style></head>
+@media print{.noprint{display:none}}</style><script defer src="/assets/js/report.js"></script></head>
 <body><div class="wrap">
-<p class="noprint"><button onclick="window.print()">🖨️ Print / Save as PDF</button></p>
+<p class="noprint"><button data-print-report>🖨️ Print / Save as PDF</button></p>
 <h1>WebOpti Site Report — ${esc(site.name)}</h1>
 <p>${esc(site.root_url)} · Scan #${scan.id} · ${new Date(scan.finished_at || Date.now()).toUTCString()}</p>
 <div class="card grid">

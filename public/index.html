@@ -14,7 +14,7 @@
 <div class="layout">
 
   <!-- ══════════ SIDEBAR ══════════ -->
-  <aside class="sidebar" aria-label="Primary navigation">
+  <aside id="siteNav" class="sidebar" aria-label="Primary navigation">
     <div class="brand">
       <svg width="38" height="38" viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <defs><linearGradient id="wg" x1="6" y1="34" x2="42" y2="10"><stop stop-color="#a3e635"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
@@ -55,13 +55,13 @@
     <div class="nav-label">Bundled demo site</div>
     <div class="card" style="padding:.7rem .8rem; background:var(--panel-2)">
       <div style="font-weight:700;font-size:.8rem">Acme Widgets (demo)</div>
-      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/demo-site/ — 8 seeded pages with 40+ planted defects</div>
+      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/demo-site/ — local fixture with intentional audit findings</div>
       <button class="btn btn-ghost btn-sm" id="rescanDemo" style="margin-top:.5rem;width:100%;justify-content:center">↻ Re-run scan</button>
     </div>
 
     <div class="side-foot">
-      WebOpti Node Edition <span id="versionChip">v1.0</span>
-      <div class="env-chip"><span class="env-dot"></span><span id="envChip">sqlite · local</span></div>
+      WebOpti <span id="versionChip">v1.0</span>
+      <div class="env-chip"><span class="env-dot"></span><span id="envChip">Connecting…</span></div>
       <div style="margin-top:.45rem">Target: <b style="color:#cbd5e1">Laravel 13 + MySQL 8</b><br>see docs/DEPLOY_MYSQL.md</div>
     </div>
   </aside>
@@ -70,9 +70,10 @@
   <main class="main">
 
     <header class="topbar">
+      <button class="btn btn-ghost mobile-nav" id="navToggle" aria-controls="siteNav" aria-expanded="false">Menu</button>
       <div class="crumb">
-        <b id="crumbTitle">Acme Widgets — Bundled Demo</b>
-        <span id="crumbSub">scan #1 · completed</span>
+        <b id="crumbTitle">WebOpti</b>
+        <span id="crumbSub">Loading scan…</span>
       </div>
       <div class="topbar-spacer"></div>
       <div class="scan-pill" id="scanPill"><span class="pulse"></span><span id="scanPillText">Live</span></div>
@@ -105,8 +106,8 @@
             <div class="gauge-center"><div class="gauge-num" id="gaugeNum">–</div><div class="gauge-grade">Composite</div></div>
           </div>
           <div class="score-side">
-            <div class="site-name">Acme Widgets <span style="color:var(--muted)">· demo</span></div>
-            <div class="grade-chip grade-b" id="gradeChip">Grade B</div>
+            <div class="site-name" id="scoreSite">—</div>
+            <div class="grade-chip" id="gradeChip">—</div>
             <div class="card-sub" id="scanMeta">—</div>
           </div>
         </div>
@@ -177,22 +178,16 @@
     <!-- ════════ REPORTS VIEW ════════ -->
     <section class="view" id="view-reports" aria-label="Reports">
       <div class="grid report-grid">
-        <a class="card report-card" href="/scan/1/report" target="_blank" rel="noopener"><div class="rc-icon">📄</div><b>Printable HTML Report</b><span>Full executive + technical report. Use browser Print → Save as PDF.</span></a>
-        <a class="card report-card" href="/api/v1/scans/1/report.csv" download><div class="rc-icon">📊</div><b>Issues CSV</b><span>Every finding with rule id, severity, category, page and status — for spreadsheets.</span></a>
-        <a class="card report-card" href="/api/v1/scans/1/report.json" download><div class="rc-icon">🔗</div><b>Machine JSON</b><span>Raw structured export for CI pipelines, dashboards and diffing.</span></a>
-        <a class="card report-card" href="/api/v1/scans/1/optimization-pack.zip" download style="border-color: rgba(163,230,53,.4)"><div class="rc-icon">🧰</div><b>Optimization Pack (.zip)</b><span><b style="color:#a3e635">The flagship deliverable.</b> Prioritized fixes README, per-rule fix files with copy-paste snippets (Nginx / Apache / Laravel / HTML / shell), suggested sitemap.xml, robots.txt, <code>_headers</code>, security config.</span></a>
+        <a class="card report-card" data-report-path="/scan/{id}/report" aria-disabled="true" target="_blank" rel="noopener"><div class="rc-icon">📄</div><b>Printable HTML Report</b><span>Full executive + technical report. Use browser Print → Save as PDF.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/report.csv" aria-disabled="true" download><div class="rc-icon">📊</div><b>Issues CSV</b><span>Every finding with rule id, severity, category, page and status — for spreadsheets.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/report.json" aria-disabled="true" download><div class="rc-icon">🔗</div><b>Machine JSON</b><span>Raw structured export for CI pipelines, dashboards and diffing.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/optimization-pack.zip" aria-disabled="true" download style="border-color: rgba(163,230,53,.4)"><div class="rc-icon">🧰</div><b>Optimization Pack (.zip)</b><span><b style="color:#a3e635">The flagship deliverable.</b> Prioritized fixes README, per-rule fix files with copy-paste snippets (Nginx / Apache / Laravel / HTML / shell), suggested sitemap.xml, robots.txt, <code>_headers</code>, security config.</span></a>
       </div>
 
       <div class="card" style="margin-top:1rem">
         <h3>Public API (v1)</h3>
-        <div class="cmd-block">curl http://localhost:8080/api/v1/scans/1 \
-  | jq '.scan.score_composite'
-
-curl -X POST http://localhost:8080/api/v1/sites/1/scans \
-  -H 'Content-Type: application/json' -d '{"maxPages": 500}'
-
-curl -N http://localhost:8080/api/v1/scans/1/events   # SSE live progress</div>
-        <div class="card-sub">Full spec in docs/webopti-comprehensive-prompt.md (§10). OpenAPI contract is the target interface; this Node edition implements a compatible subset.</div>
+        <div class="cmd-block" id="scanApiExamples">Select a scan to see API examples.</div>
+        <div class="card-sub">Full spec in docs/webopti-comprehensive-prompt.md (§10). OpenAPI contract is the target interface; these editions implement a compatible subset.</div>
       </div>
     </section>
 
@@ -214,9 +209,9 @@ curl -N http://localhost:8080/api/v1/scans/1/events   # SSE live progress</div>
         <h3>Transparency — what WebOpti measures vs. cannot (yet)</h3>
         <div class="limit-row"><span class="limit-ok">✔</span><span><b>Real, measured:</b> every HTML page (status, TTFB, weight, bytes on the wire, redirect chains, headers, cookies, word counts, DOM size, links, images, JSON-LD validity, duplicates, orphans, depth).</span></div>
         <div class="limit-row"><span class="limit-ok">✔</span><span><b>Real:</b> full security-headers audit, robots.txt/sitemap analysis, broken internal links, duplicate/near-duplicate content, canonical chain resolution.</span></div>
-        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Heuristic:</b> Performance/FCP/LCP/CLS scores are derived deterministically from measured timings, byte budgets and blocking-resource counts — they guide work but are not Lighthouse. Set <code>PSI_API_KEY</code> (or deploy the Node Lighthouse sidecar) for Google-grade lab data.</span></div>
-        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Heuristic:</b> color-contrast & tap-target checks need a real layout engine — not available without headless Chrome in this build. Install Chromium + puppeteer to enable axe-core WCAG scanning.</span></div>
-        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Not available:</b> TLS certificate chain inspection (Node's fetch hides the cert). Deploy behind a TLS-terminating proxy or enable the PSI driver to cover this.</span></div>
+        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Performance:</b> crawl timing and markup provide risk indicators. On opted-in pages local Lighthouse reports or PageSpeed Insights can supply mobile lab metrics; CrUX separately supplies real-user URL-level p75. TBT is not INP. Missing provider data is not a passing result.</span></div>
+        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Browser sample:</b> Chromium renders a script-free snapshot at 375 px; axe checks applicable WCAG A/AA rules, including contrast and hidden focus. This is not a full interactive accessibility audit.</span></div>
+        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Network samples:</b> configured origins can supply asset headers, certificate/ALPN and optional DNS evidence. Open a page to see which sources were available.</span></div>
         <div class="limit-row"><span class="limit-ok">✔</span><span><b>Honesty guarantee:</b> every number on screen comes from this crawl — nothing is placeholder, mocked or fabricated. Where something cannot be measured here, we say so.</span></div>
       </div>
     </section>

@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="WebOpti — analyze every page of any website and optimize it to the fullest: performance, SEO, security, accessibility, content.">
+<meta name="theme-color" content="#0b0e14">
+<title>WebOpti — Website Optimization Platform</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>🚀</text></svg>">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+<div class="ambient"></div>
+<div class="layout">
+
+  <!-- ══════════ SIDEBAR ══════════ -->
+  <aside id="siteNav" class="sidebar" aria-label="Primary navigation">
+    <div class="brand">
+      <svg width="38" height="38" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <defs><linearGradient id="wg" x1="6" y1="34" x2="42" y2="10"><stop stop-color="#a3e635"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+        <path d="M6 30a18 18 0 0 1 36 0" stroke="url(#wg)" stroke-width="4.5" stroke-linecap="round" opacity=".35"/>
+        <path d="M6 30a18 18 0 0 1 11.5-16.6" stroke="url(#wg)" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="24" cy="30" r="3.4" fill="#a3e635"/>
+        <path d="M24 30 L33 17" stroke="#e9edf5" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="33" cy="17" r="2.2" fill="#22d3ee"/>
+      </svg>
+      <div>
+        <div class="brand-name"><em>Web</em>Opti</div>
+        <div class="brand-sub">Optimize to the fullest</div>
+      </div>
+    </div>
+
+    <div class="nav-label">Workspace</div>
+    <button class="nav-btn active" data-view="dashboard">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      Dashboard
+    </button>
+    <button class="nav-btn" data-view="pages">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      Pages <span class="count" id="navPages">–</span>
+    </button>
+    <button class="nav-btn" data-view="issues">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      Issues <span class="count" id="navIssues">–</span>
+    </button>
+    <button class="nav-btn" data-view="reports">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+      Reports &amp; Fix Pack
+    </button>
+    <button class="nav-btn" data-view="settings">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      Settings &amp; Coverage
+    </button>
+
+    <div class="nav-label">Bundled demo site</div>
+    <div class="card" style="padding:.7rem .8rem; background:var(--panel-2)">
+      <div style="font-weight:700;font-size:.8rem">Acme Widgets (demo)</div>
+      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/demo-site/ — local fixture with intentional audit findings</div>
+      <button class="btn btn-ghost btn-sm" id="rescanDemo" style="margin-top:.5rem;width:100%;justify-content:center">↻ Re-run scan</button>
+    </div>
+
+    <div class="side-foot">
+      WebOpti <span id="versionChip">v1.0</span>
+      <div class="env-chip"><span class="env-dot"></span><span id="envChip">Connecting…</span></div>
+      <div style="margin-top:.45rem">Target: <b style="color:#cbd5e1">Laravel 13 + MySQL 8</b><br>see docs/DEPLOY_MYSQL.md</div>
+    </div>
+  </aside>
+
+  <!-- ══════════ MAIN ══════════ -->
+  <main class="main">
+
+    <header class="topbar">
+      <button class="btn btn-ghost mobile-nav" id="navToggle" aria-controls="siteNav" aria-expanded="false">Menu</button>
+      <div class="crumb">
+        <b id="crumbTitle">WebOpti</b>
+        <span id="crumbSub">Loading scan…</span>
+      </div>
+      <div class="topbar-spacer"></div>
+      <div class="scan-pill" id="scanPill"><span class="pulse"></span><span id="scanPillText">Live</span></div>
+      <div class="search" role="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg>
+        <input id="globalSearch" type="text" placeholder="Search pages & issues…" aria-label="Search pages and issues">
+        <kbd>/</kbd>
+      </div>
+      <a class="btn btn-brand" href="#reports" data-view="reports">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Fix Pack
+      </a>
+    </header>
+
+    <div class="hero" id="heroStrip" hidden>
+      <span>✅ <b>Scan complete.</b> <span id="heroText"></span></span>
+      <button class="hero-x" id="heroDismiss" aria-label="Dismiss">✕</button>
+    </div>
+
+    <!-- ════════ DASHBOARD VIEW ════════ -->
+    <section class="view active" id="view-dashboard" aria-label="Dashboard">
+      <div class="grid kpis">
+        <div class="card score-hero" style="grid-column: span 1">
+          <div class="gauge-wrap">
+            <svg width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Composite score">
+              <circle cx="64" cy="64" r="52" stroke="#1d2536" stroke-width="13" fill="none"/>
+              <circle id="gaugeArc" cx="64" cy="64" r="52" stroke="url(#gGauge)" stroke-width="13" fill="none" stroke-linecap="round" transform="rotate(-90 64 64)" stroke-dasharray="326.7" stroke-dashoffset="326.7" style="transition: stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)"/>
+              <defs><linearGradient id="gGauge" x1="0" y1="0" x2="128" y2="128"><stop stop-color="#22d3ee"/><stop offset=".5" stop-color="#a3e635"/><stop offset="1" stop-color="#facc15"/></linearGradient></defs>
+            </svg>
+            <div class="gauge-center"><div class="gauge-num" id="gaugeNum">–</div><div class="gauge-grade">Composite</div></div>
+          </div>
+          <div class="score-side">
+            <div class="site-name" id="scoreSite">—</div>
+            <div class="grade-chip" id="gradeChip">—</div>
+            <div class="card-sub" id="scanMeta">—</div>
+          </div>
+        </div>
+        <div class="card"><div class="kpi-num" id="kpiPages">–</div><div class="kpi-label">Pages audited</div><div class="kpi-delta" id="kpiPagesSub">—</div></div>
+        <div class="card"><div class="kpi-num" style="color:var(--critical)" id="kpiCrit">–</div><div class="kpi-label">Critical</div><div class="kpi-delta">fix first</div></div>
+        <div class="card"><div class="kpi-num" style="color:var(--warning)" id="kpiWarn">–</div><div class="kpi-label">Warnings</div><div class="kpi-delta">should fix</div></div>
+        <div class="card"><div class="kpi-num" style="color:var(--notice)" id="kpiNotice">–</div><div class="kpi-label">Notices</div><div class="kpi-delta">polish</div></div>
+      </div>
+
+      <div class="grid split">
+        <div class="card">
+          <h3>Category scores <a class="card-sub" style="margin-left:auto;text-decoration:none;color:var(--muted)" href="#settings" data-view="settings">how? ↗</a></h3>
+          <div id="categoryBars"></div>
+        </div>
+        <div class="card">
+          <h3>Issues by severity</h3>
+          <div id="donutChart" style="height:190px" role="img" aria-label="Issues by severity donut chart"></div>
+          <div class="legend" id="donutLegend"></div>
+        </div>
+      </div>
+
+      <div class="grid split">
+        <div class="card">
+          <h3>Top fixes — highest penalty first</h3>
+          <div id="topFixes"><div class="skeleton" style="height:38px;margin:.4rem 0"></div><div class="skeleton" style="height:38px;margin:.4rem 0"></div><div class="skeleton" style="height:38px;margin:.4rem 0"></div></div>
+        </div>
+        <div class="card">
+          <h3>Pages needing attention</h3>
+          <div id="lowPages"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ════════ PAGES VIEW ════════ -->
+    <section class="view" id="view-pages" aria-label="Pages">
+      <div class="table-tools">
+        <button class="chip active" data-pagefilter="all">All pages</button>
+        <button class="chip s2" data-pagefilter="2">2xx</button>
+        <button class="chip s3" data-pagefilter="3">3xx</button>
+        <button class="chip s4" data-pagefilter="4">4xx/5xx</button>
+        <button class="chip" data-pagefilter="low">Score &lt; 90</button>
+        <input id="pageSearch" placeholder="Filter by URL or title…" style="flex:1;min-width:160px;background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:.45rem .65rem;font:inherit;outline:none" aria-label="Filter pages">
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Score</th><th>URL</th><th>Status</th><th>TTFB</th><th>Weight</th><th>Words</th><th>Issues</th></tr></thead>
+          <tbody id="pagesTable"></tbody>
+        </table>
+      </div>
+      <div class="card-sub" style="margin-top:.5rem">Click any row for the full page breakdown →</div>
+    </section>
+
+    <!-- ════════ ISSUES VIEW ════════ -->
+    <section class="view" id="view-issues" aria-label="Issues">
+      <div class="table-tools">
+        <button class="chip active" data-sevfilter="">All</button>
+        <button class="chip crit" data-sevfilter="critical">Critical</button>
+        <button class="chip warn" data-sevfilter="warning">Warning</button>
+        <button class="chip" data-sevfilter="notice">Notice</button>
+        <select id="categoryFilter" aria-label="Filter by category" style="background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:.45rem .6rem;font:inherit">
+          <option value="">All categories</option>
+        </select>
+        <input id="issueSearch" placeholder="Search issues, rule id, page…" style="flex:1;min-width:160px;background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:.45rem .65rem;font:inherit;outline:none" aria-label="Search issues">
+      </div>
+      <div id="issuesList"><div class="skeleton" style="height:60px;margin:.4rem 0"></div><div class="skeleton" style="height:60px;margin:.4rem 0"></div></div>
+    </section>
+
+    <!-- ════════ REPORTS VIEW ════════ -->
+    <section class="view" id="view-reports" aria-label="Reports">
+      <div class="grid report-grid">
+        <a class="card report-card" data-report-path="/scan/{id}/report" aria-disabled="true" target="_blank" rel="noopener"><div class="rc-icon">📄</div><b>Printable HTML Report</b><span>Full executive + technical report. Use browser Print → Save as PDF.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/report.csv" aria-disabled="true" download><div class="rc-icon">📊</div><b>Issues CSV</b><span>Every finding with rule id, severity, category, page and status — for spreadsheets.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/report.json" aria-disabled="true" download><div class="rc-icon">🔗</div><b>Machine JSON</b><span>Raw structured export for CI pipelines, dashboards and diffing.</span></a>
+        <a class="card report-card" data-report-path="/api/v1/scans/{id}/optimization-pack.zip" aria-disabled="true" download style="border-color: rgba(163,230,53,.4)"><div class="rc-icon">🧰</div><b>Optimization Pack (.zip)</b><span><b style="color:#a3e635">The flagship deliverable.</b> Prioritized fixes README, per-rule fix files with copy-paste snippets (Nginx / Apache / Laravel / HTML / shell), suggested sitemap.xml, robots.txt, <code>_headers</code>, security config.</span></a>
+      </div>
+
+      <div class="card" style="margin-top:1rem">
+        <h3>Public API (v1)</h3>
+        <div class="cmd-block" id="scanApiExamples">Select a scan to see API examples.</div>
+        <div class="card-sub">Full spec in docs/webopti-comprehensive-prompt.md (§10). OpenAPI contract is the target interface; these editions implement a compatible subset.</div>
+      </div>
+    </section>
+
+    <!-- ════════ SETTINGS VIEW ════════ -->
+    <section class="view" id="view-settings" aria-label="Settings">
+      <div class="grid split">
+        <div class="card">
+          <h3>Rule coverage — implemented vs catalog</h3>
+          <div id="ruleCoverage"><div class="skeleton" style="height:120px"></div></div>
+          <div class="card-sub" id="ruleCoverageSummary"></div>
+        </div>
+        <div class="card">
+          <h3>Scan configuration</h3>
+          <pre id="siteConfig" class="evidence" style="max-height:260px">…</pre>
+          <div class="card-sub">Edit via <code>crawl_config</code> (JSON) on the websites table. MySQL 8 schema: <code>database/schema.mysql8.sql</code>.</div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:1rem">
+        <h3>Transparency — what WebOpti measures vs. cannot (yet)</h3>
+        <div class="limit-row"><span class="limit-ok">✔</span><span><b>Real, measured:</b> every HTML page (status, TTFB, weight, bytes on the wire, redirect chains, headers, cookies, word counts, DOM size, links, images, JSON-LD validity, duplicates, orphans, depth).</span></div>
+        <div class="limit-row"><span class="limit-ok">✔</span><span><b>Real:</b> full security-headers audit, robots.txt/sitemap analysis, broken internal links, duplicate/near-duplicate content, canonical chain resolution.</span></div>
+        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Performance:</b> crawl timing and markup provide risk indicators. On opted-in pages local Lighthouse reports or PageSpeed Insights can supply mobile lab metrics; CrUX separately supplies real-user URL-level p75. TBT is not INP. Missing provider data is not a passing result.</span></div>
+        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Browser sample:</b> Chromium renders a script-free snapshot at 375 px; axe checks applicable WCAG A/AA rules, including contrast and hidden focus. This is not a full interactive accessibility audit.</span></div>
+        <div class="limit-row"><span class="limit-warn">◐</span><span><b>Network samples:</b> configured origins can supply asset headers, certificate/ALPN and optional DNS evidence. Open a page to see which sources were available.</span></div>
+        <div class="limit-row"><span class="limit-ok">✔</span><span><b>Honesty guarantee:</b> every number on screen comes from this crawl — nothing is placeholder, mocked or fabricated. Where something cannot be measured here, we say so.</span></div>
+      </div>
+    </section>
+
+    <div class="footer-note">WebOpti Node Edition · crawl → audit → fix → verify · Laravel 13 + MySQL 8 schema included (database/schema.mysql8.sql) · docs/webopti-comprehensive-prompt.md</div>
+  </main>
+</div>
+
+<!-- ════════ PAGE DRAWER ════════ -->
+<aside class="drawer" id="pageDrawer" aria-label="Page details" aria-hidden="true">
+  <div class="drawer-head">
+    <div style="min-width:0">
+      <div style="font-size:.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:.13em">Page audit</div>
+      <div class="url-cell" id="drawerUrl" style="max-width:340px;font-size:.78rem">—</div>
+    </div>
+    <button class="modal-close" id="drawerClose" aria-label="Close">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div class="drawer-score">
+      <span class="score-badge score-mid" id="drawerScore" style="font-size:1.1rem;padding:.4rem .6rem">–</span>
+      <div>
+        <div id="drawerStatus" style="font-family:var(--mono);font-size:.75rem;color:var(--muted)">—</div>
+        <div id="drawerIndex" style="font-size:.68rem;color:var(--faint)">—</div>
+      </div>
+    </div>
+    <dl class="dl" id="drawerMetrics"></dl>
+    <h3 style="margin:1rem 0 .4rem;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)">Issues on this page (<span id="drawerIssueCount">0</span>)</h3>
+    <div id="drawerIssues"></div>
+  </div>
+</aside>
+
+<!-- ════════ ISSUE MODAL ════════ -->
+<div class="modal-backdrop" id="issueModal" role="dialog" aria-modal="true" aria-labelledby="issueModalTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <div style="display:flex;gap:.5rem;align-items:center;margin-bottom:.35rem"><span class="sev sev-warning" id="modalSev">WARNING</span><span class="cat-tag" id="modalRule">RULE</span></div>
+        <div class="modal-title" id="issueModalTitle">Issue</div>
+      </div>
+      <button class="modal-close" id="modalClose" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="meta-chips" id="modalChips"></div>
+      <h4 style="font-size:.7rem;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);margin:.6rem 0 .3rem">Evidence</h4>
+      <pre class="evidence" id="modalEvidence">—</pre>
+      <div id="modalAffectedWrap"><h4 style="font-size:.7rem;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);margin:.8rem 0 .3rem">Affected pages</h4>
+      <ul id="modalAffected" style="max-height:140px;overflow:auto;padding-left:1.1rem;font-family:var(--mono);font-size:.7rem;color:#cbd5e1"></ul></div>
+      <h4 style="font-size:.7rem;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);margin:.8rem 0 .3rem">Recommended fix — <span id="modalFixTitle" style="color:var(--text)"></span></h4>
+      <div class="snippet-tabs" id="snippetTabs"></div>
+      <div class="code-block" id="modalSnippet">No snippet for this rule yet.<button class="copy-btn" data-copy="modalSnippet">Copy</button></div>
+      <div style="display:flex;gap:.5rem;margin-top:1rem;justify-content:flex-end">
+        <button class="btn btn-ghost btn-sm" data-status-action="ignored">Ignore once</button>
+        <button class="btn btn-ghost btn-sm" data-status-action="wontfix">Won't fix</button>
+        <button class="btn btn-brand btn-sm" data-status-action="fixed">Mark fixed ✓</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/vendor/echarts.min.js"></script>
+<script src="/assets/js/app.js"></script>
+</body>
+</html>

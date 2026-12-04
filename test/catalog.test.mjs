@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG, CATEGORY_WEIGHTS, SEV_PENALTY, gradeFor } from '../server/analyse/catalog.mjs';
+import { rankFixes } from '../server/audit/ranking.mjs';
 import { fixFor, FIX_TEMPLATES } from '../server/analyse/fixes.mjs';
 import { zipStore, buildOptimizationPack } from '../server/report.mjs';
 
@@ -24,11 +25,12 @@ test('catalog has no duplicate rule ids and every rule is well-formed', () => {
     assert.ok(typeof fixType === 'string' && fixType.length > 0, `${id}: fix_type required`);
     assert.ok(implemented === 0 || implemented === 1, `${id}: implemented must be 0/1`);
   }
-  assert.ok(CATALOG.length >= 200, 'catalog should carry the full spec rule set');
+  assert.equal(CATALOG.length,211); assert(CATALOG.every(r=>r[7]===1));
 });
 
 test('every fix_type referenced by the catalog yields a usable recommendation', () => {
   for (const r of CATALOG) {
+    assert(Object.hasOwn(FIX_TEMPLATES,r[6]), `Missing curated action: ${r[0]}`);
     const rec = fixFor(r[0]);
     assert.ok(rec && typeof rec.title === 'string' && rec.title.length > 10, `${r[0]}: unusable recommendation`);
     assert.ok(rec.effort && rec.impact, `${r[0]}: recommendation missing effort/impact`);
@@ -72,4 +74,11 @@ test('buildOptimizationPack renders a real ZIP with README + fix files', () => {
   assert.ok(pack.includes(Buffer.from('README.md')), 'README entry present');
   assert.ok(pack.includes(Buffer.from('SEC-003')), 'rule id present in pack');
   assert.ok(pack.length > 500, 'pack should not be trivially small');
+});
+
+test('fix priority adds per-finding severities, independent of input order', () => {
+  const rows=['warning','critical'].map(severity=>({rule_id:'PERF-001', category:'performance', severity}));
+  const [top]=rankFixes(rows);
+  assert.equal(top.penalty,42); assert.equal(top.severity,'critical');
+  assert.deepEqual(rankFixes(rows.reverse()),[top]);
 });
