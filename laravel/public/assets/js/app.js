@@ -32,7 +32,14 @@ async function getJson(url, opts) {
 }
 
 /* ─────────────────── view switching ─────────────────── */
+function toggleNav(open) {
+  $('#siteNav').classList.toggle('mobile-open', open);
+  $('#navToggle').setAttribute('aria-expanded', String(open));
+}
+$('#navToggle').addEventListener('click', () => toggleNav($('#navToggle').getAttribute('aria-expanded') !== 'true'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
 function setView(name) {
+  toggleNav(false);
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   $$('.nav-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
   document.querySelectorAll('a[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === name));
@@ -389,6 +396,7 @@ async function loadRules() {
 
 /* ─────────────────── rescan demo + SSE ─────────────────── */
 $('#rescanDemo').addEventListener('click', async function () {
+  toggleNav(false);
   const btn = this; btn.disabled = true;
   try {
     const { scanId } = await getJson(`/api/v1/sites/${state.siteId}/scans`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });

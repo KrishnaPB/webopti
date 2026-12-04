@@ -14,7 +14,7 @@
 <div class="layout">
 
   <!-- ══════════ SIDEBAR ══════════ -->
-  <aside class="sidebar" aria-label="Primary navigation">
+  <aside id="siteNav" class="sidebar" aria-label="Primary navigation">
     <div class="brand">
       <svg width="38" height="38" viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <defs><linearGradient id="wg" x1="6" y1="34" x2="42" y2="10"><stop stop-color="#a3e635"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
@@ -70,6 +70,7 @@
   <main class="main">
 
     <header class="topbar">
+      <button class="btn btn-ghost mobile-nav" id="navToggle" aria-controls="siteNav" aria-expanded="false">Menu</button>
       <div class="crumb">
         <b id="crumbTitle">WebOpti</b>
         <span id="crumbSub">Loading scan…</span>

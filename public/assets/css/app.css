@@ -217,3 +217,9 @@ tbody tr.clickable { cursor: pointer; }
 .view { display: none; }
 .view.active { display: block; animation: fadein .25s ease; }
 @media (max-width: 900px) { .sidebar { display: none; } .search { min-width: 0; } .search input { width: 90px; } }
+
+.mobile-nav { display: none; }
+@media (max-width: 900px) {
+  .mobile-nav { display: inline-flex; }
+  .sidebar.mobile-open { display: flex; position: fixed; top: 4rem; left: .4rem; height: calc(100dvh - 4.4rem); overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: .65rem; }
+}
