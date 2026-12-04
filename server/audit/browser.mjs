@@ -17,7 +17,7 @@ export async function layout(html,css,url) {
     // Only for a known local test fixture in sandbox-less CI. Production keeps Chrome's sandbox.
     if(process.env.WEBOPTI_FIXTURE_BROWSER==='1' && ['localhost','127.0.0.1'].includes(new URL(url).hostname))args.push('--no-sandbox');
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN,headless:true,args,pipe:true,timeout:25000,protocolTimeout:40000,env:{PATH:process.env.PATH,HOME:process.env.HOME,LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH || ''}});
-    const page=await browser.newPage();await page.setViewport({width:375,height:812,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    const page=await browser.newPage();await page.bringToFront();await page.setViewport({width:375,height:812,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     await page.setRequestInterception(true);page.on('request',r=>r.abort().catch(()=>{}));
     await page.setContent($.html(),{waitUntil:'domcontentloaded',timeout:5000});
     // External CSS already sampled by the crawler; inject as text, never as HTML.
@@ -25,15 +25,17 @@ export async function layout(html,css,url) {
     const metrics=await page.evaluate(()=>{
       const visible=e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0&&getComputedStyle(e).visibility!=='hidden';};
       const nodes=[...document.querySelectorAll('body *')].slice(0,4000).filter(visible);
-      const targets=nodes.filter(e=>e.matches('button,a[href],input:not([type=hidden]),select,[role=button]')).slice(0,300);
+      const targets=nodes.filter(e=>e.matches('button,a[href],input:not([type=hidden]),select,textarea,[role=button]')).slice(0,300);
       const rects=targets.map(e=>e.getBoundingClientRect());
       const smallCrowded=rects.filter((r,i)=>(r.width<48||r.height<48) && rects.some((b,j)=>i!==j && Math.hypot(Math.max(0,r.left-b.right,b.left-r.right),Math.max(0,r.top-b.bottom,b.top-r.bottom))<8)).length;
       const animations=nodes.filter(e=>getComputedStyle(e).animationName!=='none'&&parseFloat(getComputedStyle(e).animationDuration)>0).length;
-      const styleRules=[...document.styleSheets].flatMap(s=>[...s.cssRules]).map(r=>r.selectorText).filter(Boolean);
-      const hover=styleRules.find(s=>s.includes(':hover')&&!s.includes(':focus')&&!styleRules.some(t=>t.includes(':focus')&&t.split(':focus')[0]===s.split(':hover')[0]));
+      const rules=[...document.styleSheets].flatMap(s=>[...s.cssRules]).filter(r=>r.selectorText);
+      const styleRules=rules.map(r=>r.selectorText);
+      const fixedWidth=rules.filter(r=>/^[\d.]+px$/.test(r.style.width) || /^[\d.]+px$/.test(r.style.minWidth)).map(r=>r.selectorText);
+      const hover=rules.filter(r=>r.style.display||r.style.visibility||r.style.opacity||r.style.pointerEvents).map(r=>r.selectorText).find(s=>s.includes(':hover')&&!s.includes(':focus')&&!styleRules.some(t=>t.includes(':focus')&&t.split(':focus')[0]===s.split(':hover')[0]));
       return {viewport:375,layoutWidth:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
         undersized:rects.filter(b=>b.width<24||b.height<24).length,smallCrowded,bodyFontPx:parseFloat(getComputedStyle(document.body).fontSize),
-        wide:nodes.filter(e=>e.getBoundingClientRect().width>375 && /\b\d+(?:\.\d+)?px\b/.test(e.style.width || e.getAttribute('width')+'px')).length,
+        wide:nodes.filter(e=>e.getBoundingClientRect().width>375 && (/\b\d+(?:\.\d+)?px\b/.test(e.style.width || e.getAttribute('width')+'px') || fixedWidth.some(s=>e.matches(s)))).length,
         overlays:nodes.filter(e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.position==='fixed'&&Number(s.zIndex)>=999&&r.width*r.height>375*812*.4&&e.querySelector('button,a[href]');}).length,
         smallInputs:targets.filter(e=>e.matches('input:not([type=checkbox]):not([type=radio]),select,textarea')&&parseFloat(getComputedStyle(e).fontSize)<16).length,
         animations,hover:hover?.slice(0,160)??null};

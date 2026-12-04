@@ -52,7 +52,7 @@ async function init() {
   const demo = sites.find(s => (s.root_url || '').includes('/demo-site/')) || sites[0];
   if (!demo) { toast('No sites yet', true); return; }
   state.siteId = demo.id;
-  $('#crumbTitle').textContent = demo.name;
+  $('#crumbTitle').textContent = $('#scoreSite').textContent = demo.name;
 
   const latest = demo.latest_scan;
   if (latest) { state.scanId = latest.id; }
@@ -73,7 +73,7 @@ async function loadScan() {
   // crumb + nav
   $('#crumbSub').textContent = `scan #${scan.id} · ${scan.status}${scan.pages_count != null ? ` · ${scan.pages_count} pages` : ''}${state.summary?.scope ? ` · ${state.summary.scope}` : ''}`;
   $('#navPages').textContent = state.pages.length;
-  $('#navIssues').textContent = Object.values(issue_counts || {}).reduce((a, b) => a + b, 0) || '0';
+  $('#navIssues').textContent = Object.values(issue_counts || {}).reduce((a, b) => a + Number(b), 0) || '0';
 
   // re-point report links at this scan
   $$('#view-reports a[href*="/scans/"], #view-reports a[href*="/scan/"]').forEach(a => {
@@ -93,6 +93,7 @@ async function loadScan() {
     $('#heroText').textContent = `${scan.pages_count} pages · composite ${scan.score_composite}/100 (grade ${scan.grade}) · ${state.summary?.durationMs ? (state.summary.durationMs / 1000).toFixed(1) + 's' : ''}`;
   }
   state.lastSeenScanId = state.scanId;
+  document.body.dataset.scanId = String(scan.id);
 }
 
 async function loadIssues() {
@@ -117,8 +118,8 @@ function renderKpis(scan, issueCounts) {
   animateNumber($('#kpiWarn'), issueCounts?.warning ?? 0);
   animateNumber($('#kpiNotice'), issueCounts?.notice ?? 0);
   $('#kpiPagesSub').textContent = `${fmtBytes(scan.bytes_total)} transferred · ${scan.requests_total ?? '—'} requests`;
-  const composite = scan.score_composite ?? 0;
-  $('#gaugeNum').textContent = composite;
+  const composite = scan.score_composite;
+  $('#gaugeNum').textContent = composite ?? '—';
   const C = 2 * Math.PI * 52;
   requestAnimationFrame(() => { $('#gaugeArc').style.strokeDashoffset = String(C * (1 - composite / 100)); });
   const chip = $('#gradeChip');

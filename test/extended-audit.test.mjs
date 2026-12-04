@@ -25,10 +25,10 @@ test('HTML, declared assets and site config produce attributed evidence (no mach
   const http=await auditPage({...base,url:'http://example.test/',html:'<title>Index of /</title><h1>Index of /</h1><link rel="canonical" href="/a"><input type="password">',headers:{link:'</b>; rel="canonical"'}},none);
   has(http,'TECH-046 SEC-022 SEC-023');
 });
-test('spelling uses actual dictionary on opt-in English only',async(t)=>{
+test('spelling uses the declared language dictionary; unsupported languages are skipped',async(t)=>{
   const previous=process.env.WEBOPTI_SPELLCHECK; t.after(()=>previous==null?delete process.env.WEBOPTI_SPELLCHECK:process.env.WEBOPTI_SPELLCHECK=previous);process.env.WEBOPTI_SPELLCHECK='1';
   const bad=await auditPage({...base,html:'<html lang="en"><p>There is a mispelling here.</p></html>'},none);has(bad,'CONTENT-013');
-  assert(!(await auditPage({...base,html:'<html lang="fr"><p>mispelling</p>'},none)).findings.some(f=>f.ruleId==='CONTENT-013'));
+  assert(!(await auditPage({...base,html:'<html lang="ja"><p>mispelling</p>'},none)).findings.some(f=>f.ruleId==='CONTENT-013'));
 });
 test('site audit uses observed pages, sitemap-specific counts, alternates, and handshake evidence',async()=>{
   const f={indexable:true,lang:'en',focus:'widgets',desc:'a'.repeat(121),hreflang:[]};

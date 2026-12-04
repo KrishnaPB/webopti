@@ -37,3 +37,13 @@ export async function auditSite({root,pages,discovery,blocked=[],network,now=Dat
     if(t.alpn==='http/1.1')add('PERF-025',{negotiated:t.alpn,offered:['h2','http/1.1']},null,'TLS ALPN; HTTP/3 not tested');}
   return {findings:out,network:net};
 }
+
+// When certificate validation itself prevents /robots.txt from loading, record
+// handshake evidence on the failed scan. Never retry page HTTP with verification off.
+export async function failedTransport(root) {
+  const {owned}=await import('./common.mjs');
+  if(!owned(root)||new URL(root).protocol!=='https:')return {findings:[],network:{status:'not measured'}};
+  const {handshake}=await import('./network.mjs');
+  const tls=await handshake(root,new URL(root).origin).catch(()=>null);
+  return auditSite({root,pages:[],discovery:{urls:[],maps:[],complete:false},network:{status:tls?'handshake only':'handshake unavailable',tls}});
+}

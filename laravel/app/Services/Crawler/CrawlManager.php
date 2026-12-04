@@ -105,7 +105,14 @@ final class CrawlManager
 
         // ---------- seeds: robots.txt + sitemaps ----------
         $worker = new AuditWorker();
-        $discovery = $worker->request('discover', ['root' => $root->url, 'homeOnly' => ! $full]);
+        try {
+            $discovery = $worker->request('discover', ['root' => $root->url, 'homeOnly' => ! $full]);
+        } catch (\RuntimeException $failure) {
+            $info = $worker->request('failedTransport', ['root' => $root->url]);
+            foreach ($info['findings'] as $finding) { self::insertIssue($scanId, $site->id, null, $finding); }
+            DB::table('scans')->where('id', $scanId)->update(['summary_json' => json_encode(['siteObservations' => $info['network']])]);
+            throw $failure;
+        }
         $delay = max(0, (float) $discovery['crawlDelay']);
         if ($delay > 30) { throw new \RuntimeException('robots.txt crawl-delay exceeds job budget; crawl deferred.'); }
         $robotsBody = $discovery['robotsText'];

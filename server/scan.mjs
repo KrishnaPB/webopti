@@ -18,7 +18,7 @@ import robotsParser from 'robots-parser';
 import { fullCrawl, owned } from './audit/common.mjs';
 import { discover } from './audit/discovery.mjs';
 import { auditPage } from './audit/page.mjs';
-import { auditSite } from './audit/site.mjs';
+import { auditSite, failedTransport } from './audit/site.mjs';
 import { permitted } from './audit/network.mjs';
 
 // ---------- scan event bus (SSE / CLI) ----------
@@ -72,7 +72,14 @@ async function runScan(scanId, site, cfg, budget, maxDepth) {
 
   // ---------- seeds: robots.txt + sitemaps ----------
   const full = fullCrawl(root.href);
-  const discovery = await discover(root.href, undefined, {homeOnly:!full});
+  let discovery;
+  try { discovery = await discover(root.href,undefined,{homeOnly:!full}); }
+  catch(error) {
+    const info=await failedTransport(root.href);
+    for(const issue of info.findings)await insertIssue(scanId,site.id,null,issue);
+    await run('UPDATE scans SET summary_json=? WHERE id=?',[JSON.stringify({siteObservations:info.network}),scanId]);
+    throw error;
+  }
   if (discovery.crawlDelay>30) throw Error('robots.txt crawl-delay exceeds job budget; crawl deferred');
   const sitemapUrls = discovery.urls, robotsInfo = {body:discovery.robotsText, status:discovery.robotsStatus};
   const robots = robotsParser(new URL('/robots.txt', root).href, robotsInfo.body);

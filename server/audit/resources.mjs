@@ -6,11 +6,21 @@ export async function resources($,url,robotsText,withinBudget,request=observe) {
   const out={status:'not sampled',assets:[],css:[],scripts:[],external:[],og:null,fonts:[],maps:[],nestedImport:false};
   if(!owned(url)||!withinBudget)return out;
   const origin=new URL(url).origin, policy=robotsParser(origin+'/robots.txt',robotsText);
+  const externalPolicies=new Map();
   const cache=new Map(); let remaining=18; let errors=0;
   async function read(raw,method='GET',allowExternal=false){
     const u=absolute(raw,url);if(!u)return null;const external=new URL(u).origin!==origin;
     if(external && (!allowExternal || process.env.WEBOPTI_EXTERNAL_LINKS!=='1'))return null;
-    if(!external&&!permitted(policy,u))return null;
+    if(external){
+      const o=new URL(u).origin;
+      if(!externalPolicies.has(o)){
+        if(remaining--<=0)return null;
+        const r=await request(o+'/robots.txt',{limit:262144,timeout:2500}).catch(()=>null);
+        const allowed=r && (r.status===404||r.status===410||r.status===200);
+        externalPolicies.set(o,allowed?robotsParser(o+'/robots.txt',r.status===200?r.body.toString('utf8'):''):null);
+      }
+      const other=externalPolicies.get(o);if(!other || !permitted(other,u))return null;
+    }else if(!permitted(policy,u))return null;
     const key=method+':'+u;if(cache.has(key))return cache.get(key);if(remaining--<=0)return null;
     const r=await request(u,{method,localOrigin:origin,timeout:2500}).catch(()=>null); if(!r)errors++;cache.set(key,r);return r;
   }

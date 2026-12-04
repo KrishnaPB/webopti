@@ -55,13 +55,13 @@
     <div class="nav-label">Bundled demo site</div>
     <div class="card" style="padding:.7rem .8rem; background:var(--panel-2)">
       <div style="font-weight:700;font-size:.8rem">Acme Widgets (demo)</div>
-      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/demo-site/ — 8 seeded pages with 40+ planted defects</div>
+      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/demo-site/ — local fixture with intentional audit findings</div>
       <button class="btn btn-ghost btn-sm" id="rescanDemo" style="margin-top:.5rem;width:100%;justify-content:center">↻ Re-run scan</button>
     </div>
 
     <div class="side-foot">
-      WebOpti Node Edition <span id="versionChip">v1.0</span>
-      <div class="env-chip"><span class="env-dot"></span><span id="envChip">sqlite · local</span></div>
+      WebOpti <span id="versionChip">v1.0</span>
+      <div class="env-chip"><span class="env-dot"></span><span id="envChip">Connecting…</span></div>
       <div style="margin-top:.45rem">Target: <b style="color:#cbd5e1">Laravel 13 + MySQL 8</b><br>see docs/DEPLOY_MYSQL.md</div>
     </div>
   </aside>
@@ -71,8 +71,8 @@
 
     <header class="topbar">
       <div class="crumb">
-        <b id="crumbTitle">Acme Widgets — Bundled Demo</b>
-        <span id="crumbSub">scan #1 · completed</span>
+        <b id="crumbTitle">WebOpti</b>
+        <span id="crumbSub">Loading scan…</span>
       </div>
       <div class="topbar-spacer"></div>
       <div class="scan-pill" id="scanPill"><span class="pulse"></span><span id="scanPillText">Live</span></div>
@@ -105,8 +105,8 @@
             <div class="gauge-center"><div class="gauge-num" id="gaugeNum">–</div><div class="gauge-grade">Composite</div></div>
           </div>
           <div class="score-side">
-            <div class="site-name">Acme Widgets <span style="color:var(--muted)">· demo</span></div>
-            <div class="grade-chip grade-b" id="gradeChip">Grade B</div>
+            <div class="site-name" id="scoreSite">—</div>
+            <div class="grade-chip" id="gradeChip">—</div>
             <div class="card-sub" id="scanMeta">—</div>
           </div>
         </div>
@@ -192,7 +192,7 @@ curl -X POST http://localhost:8080/api/v1/sites/1/scans \
   -H 'Content-Type: application/json' -d '{"maxPages": 500}'
 
 curl -N http://localhost:8080/api/v1/scans/1/events   # SSE live progress</div>
-        <div class="card-sub">Full spec in docs/webopti-comprehensive-prompt.md (§10). OpenAPI contract is the target interface; this Node edition implements a compatible subset.</div>
+        <div class="card-sub">Full spec in docs/webopti-comprehensive-prompt.md (§10). OpenAPI contract is the target interface; these editions implement a compatible subset.</div>
       </div>
     </section>
 

@@ -2,12 +2,16 @@ import * as cheerio from 'cheerio';
 import {absolute,clean,finding,owned,sampled,sensitivePath} from './common.mjs';
 import {resources} from './resources.mjs';
 import {providers} from './providers.mjs';
-let dictionary;
-async function misspellings(text,lang){
-  if(!/^en(?:-|$)/i.test(lang)||process.env.WEBOPTI_SPELLCHECK!=='1')return null;
-  dictionary??=Promise.all([import('nspell'),import('dictionary-en')]).then(([n,d])=>n.default(d.default));
-  const spell=await dictionary;const words=[...new Set(text.match(/\b[a-z]{4,28}\b/g)??[])].slice(0,400);
-  return words.filter(w=>!spell.correct(w)).slice(0,5).map(w=>({word:w,suggestion:spell.suggest(w)[0]??null}));
+const dictionaries = new Map();
+const locales = {en:()=>import('dictionary-en'),de:()=>import('dictionary-de'),fr:()=>import('dictionary-fr'),
+  es:()=>import('dictionary-es'),pt:()=>import('dictionary-pt'),it:()=>import('dictionary-it')};
+async function misspellings(text,lang) {
+  const locale=clean(lang).split('-')[0];
+  if(!Object.hasOwn(locales,locale)||process.env.WEBOPTI_SPELLCHECK!=='1')return null;
+  if(!dictionaries.has(locale))dictionaries.set(locale,Promise.all([import('nspell'),locales[locale]()]).then(([n,d])=>n.default(d.default)));
+  const spell=await dictionaries.get(locale);
+  const words=[...new Set(text.normalize('NFC').match(/\p{L}{4,28}/gu)??[])].filter(w=>w===w.toLocaleLowerCase(locale)).slice(0,400);
+  return words.filter(w=>!spell.correct(w)).slice(0,3).map(w=>({word:w,suggestion:w.length<19?spell.suggest(w)[0]??null:null}));
 }
 const typeIs=(n,re)=>[n?.['@type']].flat().some(t=>re.test(t));
 function schemaNodes($){const nodes=[];function walk(n){if(Array.isArray(n)){n.forEach(walk);return;}if(!n||typeof n!=='object')return;if(n['@type'])nodes.push(n);if(n['@graph'])walk(n['@graph']);}
@@ -60,7 +64,7 @@ export async function auditPage(input,deps={}){
     if(!article?.author&&!$('[rel~=author],[itemprop=author],.byline,meta[name=author]').length)push('CONTENT-014',{kind:'article'});}
   if(genericExternal)push('CONTENT-012',{links:genericExternal});
   const text=$('body').clone();text.find('script,style,code,pre').remove();const misspelled=await misspellings(text.text(),lang);
-  if(misspelled?.length)push('CONTENT-013',{review:misspelled},'English Hunspell dictionary; candidates for review');
+  if(misspelled?.length)push('CONTENT-013',{review:misspelled},`${lang} Hunspell dictionary; candidates for review`);
   const obs=await (deps.resources||resources)($,url,robotsText,withinBudget);const css=[...$('style').toArray().map(e=>$(e).text()),...obs.css.map(x=>x.text)];
   const fonts=css.flatMap(t=>[...t.matchAll(/@font-face\s*\{([^}]+)\}/gi)].map(m=>m[1]));
   if(fonts.some(x=>! /font-display\s*:\s*(swap|optional|fallback)/i.test(x)))push('PERF-018',{faces:fonts.length},'observed CSS');

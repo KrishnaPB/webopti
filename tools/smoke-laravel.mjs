@@ -31,7 +31,7 @@ const browser = await puppeteer.launch({executablePath: process.env.CHROME_BIN, 
 try {
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto(origin.href); await page.waitForFunction(() => document.querySelector('#crumbSub').textContent.includes('completed'));
+  await page.goto(origin.href); await page.waitForFunction(id=>document.body.dataset.scanId===String(id),{},id);
   assert.equal(await page.$eval('#gaugeNum', e => Number(e.textContent)), Number(scan.score_composite));
   const created = page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/scans'));
   await page.click('#rescanDemo'); const post = await created; assert.equal(post.status(),202);
@@ -39,7 +39,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('#scanPillText').textContent.startsWith('Crawling'));
   const run = spawn('php', ['artisan','queue:work','--once','--tries=1'], {cwd:'laravel',stdio:'inherit'});
   await new Promise((ok,fail)=>{run.on('error',fail);run.on('exit',code=>code===0?ok():fail(Error(`worker: ${code}`)));});
-  await page.waitForFunction(id=>document.querySelector('#crumbSub').textContent.includes(`scan #${id} · completed`), {timeout:90000}, scanId);
+  await page.waitForFunction(id=>document.body.dataset.scanId===String(id), {timeout:90000}, scanId);
   await page.click('button[data-view="reports"]');
   const cdp=await browser.target().createCDPSession();
   await cdp.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:tmp,eventsEnabled:true});
